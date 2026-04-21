@@ -1,0 +1,45 @@
+# 🏗 Agentflow Workspace - Git Ignore
+
+# Python
+__pycache__/
+.venv/
+*.py[cod]
+*$py.class
+
+# Node / JS
+node_modules/
+dist/
+.npm
+npm-debug.log*
+.eslintcache
+
+# System / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.project
+.classpath
+.settings/
+
+# Antigravity / AI
+.gemini/
+.agents/metadata/ # 镜像备份目录
+!.agents/rules/
+!.agents/skills/
+!.agents/workflows/
+
+# Temporary / Large Data / Logs
+logs/
+tmp/
+*.log
+debug_scripts.json
+pages_extract/
+research/
+project_notes/
+artifacts/
+brain/ # Antigravity 运行脑图（包含历史记录，不建议入库）
+
+# Agentflow Data
+projects/.DS_Store
+library/.DS_Store

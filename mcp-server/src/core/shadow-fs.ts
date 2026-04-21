@@ -1,0 +1,173 @@
+// src/core/shadow-fs.ts
+// Shadow 文件系统管理 — 维护本地 projects/ 目录与 .mcp_metadata/
+
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import * as crypto from "node:crypto";
+import type { UriParseResult } from "../resources/pde-resource.js";
+
+// ─── 类型定义 ─────────────────────────────────────────────────────────────────
+
+export interface SyncLogEntry {
+  hash: string;                    // ES6 源码的 MD5
+  previousHash: string | null;
+  syncedAt: string;                // ISO 8601
+  sourceSize: number;              // ES6 字节数
+  transpiledSize: number;          // ES3 字节数
+  transformsApplied: string[];     // Babel 转译摘要
+  hasSourceMap: boolean;
+  lastCacheCleared: string | null; // 上次清缓存时间
+  /** PDE 内部节点 ID（流程关卡节点使用；首次推送后缓存，避免每次 pull） */
+  nodeId?: string;
+}
+
+export type SyncLog = Record<string, SyncLogEntry>;  // key = "artifactType/nodeName/hook"
+
+// ─── 核心：原子写入 ───────────────────────────────────────────────────────────
+
+/**
+ * 原子写入 JSON 文件
+ *
+ * 策略：写入临时文件 → fs.rename()
+ * POSIX rename(2) 在同一文件系统上是原子操作，
+ * 即使进程崩溃也不会产生半写状态的 JSON 文件。
+ *
+ * 注意：若需要跨进程并发保护（多个 MCP Client 同时 push），
+ * 可引入 proper-lockfile（参考 ROADMAP.md §6 陷阱说明）。
+ */
+export async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
+  // 使用随机后缀防止进程间 tmp 文件名冲突
+  const tmpPath = `${filePath}.tmp.${crypto.randomBytes(4).toString("hex")}`;
+  const content = JSON.stringify(data, null, 2);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(tmpPath, content, "utf-8");
+  await fs.rename(tmpPath, filePath); // 原子替换
+}
+
+// ─── ShadowFS 类 ─────────────────────────────────────────────────────────────
+
+export class ShadowFS {
+  constructor(private readonly projectsRoot: string) {}
+
+  // ── URI → 本地路径映射 ──────────────────────────────────────────────────────
+
+  /**
+   * 将 UriParseResult 映射到本地 projects/ 的文件路径
+   *
+   * 映射规则（与 dev-cli.py §128-188 一致）：
+   * - hook 以 "on" 开头 → browser/ 子目录
+   * - hook == "postJavaScript" → browser/Form_Shared.js
+   * - 其余 → rhino/ 子目录，文件名为 hook + ".js"
+   */
+  uriToLocalPath(t: UriParseResult): string {
+    let subfolder: string;
+    let filename: string;
+
+    if (t.hook === "postJavaScript") {
+      subfolder = "browser";
+      filename = "Form_Shared.js";
+    } else if (t.hook.toLowerCase().startsWith("on")) {
+      subfolder = "browser";
+      filename = `${t.hook}.js`;
+    } else {
+      subfolder = "rhino";
+      filename = `${t.hook}.js`;
+    }
+
+    return path.join(this.projectsRoot, t.project, t.artifactType, t.nodeName, subfolder, filename);
+  }
+
+  /** 返回 sync_log 中使用的 key */
+  syncLogKey(t: UriParseResult): string {
+    return `${t.artifactType}/${t.nodeName}/${t.hook}`;
+  }
+
+  // ── 文件读写 ─────────────────────────────────────────────────────────────────
+
+  /** 读取文件，不存在时返回 null（不抛错） */
+  async readIfExists(filePath: string): Promise<string | null> {
+    try {
+      return await fs.readFile(filePath, "utf-8");
+    } catch (e: any) {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    }
+  }
+
+  /** 写入 ES6+ 源码到 projects/ 目录（Step 1 of Dual-Write） */
+  async writeSource(filePath: string, code: string): Promise<void> {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, code, "utf-8");
+  }
+
+  /**
+   * 回滚本地文件到上一版本
+   * @param previousCode null 表示文件在此次写入前不存在，回滚时应删除文件
+   */
+  async rollback(filePath: string, previousCode: string | null): Promise<void> {
+    if (previousCode !== null) {
+      await fs.writeFile(filePath, previousCode, "utf-8");
+    } else {
+      await fs.unlink(filePath).catch(() => {});
+    }
+  }
+
+  // ── .mcp_metadata/ 管理 ──────────────────────────────────────────────────────
+
+  /** 读取专案的 sync_log.json，不存在时返回空对象 */
+  async readSyncLog(project: string): Promise<SyncLog> {
+    const logPath = path.join(this.projectsRoot, project, ".mcp_metadata", "sync_log.json");
+    try {
+      const content = await fs.readFile(logPath, "utf-8");
+      return JSON.parse(content);
+    } catch {
+      return {};
+    }
+  }
+
+  /** 原子更新 sync_log.json 中的单条记录（使用 atomicWriteJson） */
+  async updateSyncLog(t: UriParseResult, entry: SyncLogEntry): Promise<void> {
+    const logPath = path.join(
+      this.projectsRoot, t.project, ".mcp_metadata", "sync_log.json"
+    );
+    // 读-改-原子写：必须用 atomicWriteJson，禁止直接 fs.writeFile
+    let log: SyncLog = {};
+    try {
+      log = JSON.parse(await fs.readFile(logPath, "utf-8"));
+    } catch { /* 首次创建，log 保持空对象 */ }
+    log[this.syncLogKey(t)] = entry;
+    await atomicWriteJson(logPath, log);
+  }
+
+  /** 存档 Babel 生成的 Source Map */
+  async writeSourceMap(t: UriParseResult, sourceMap: object): Promise<void> {
+    const mapPath = this.sourceMapPath(t);
+    await fs.mkdir(path.dirname(mapPath), { recursive: true });
+    await atomicWriteJson(mapPath, sourceMap);
+  }
+
+  /** 获取 Source Map 的存档路径（供 parseRhinoError 使用） */
+  sourceMapPath(t: UriParseResult): string {
+    return path.join(
+      this.projectsRoot, t.project, ".mcp_metadata", "sourcemaps",
+      `${t.nodeSlug}_${t.hook}.js.map`
+    );
+  }
+
+  /** 存档 test_rhino_code 的执行结果 */
+  async writeTestResult(t: UriParseResult, result: object): Promise<void> {
+    const resPath = path.join(
+      this.projectsRoot, t.project, ".mcp_metadata", "test_results",
+      `${t.nodeSlug}_${t.hook}.test.json`
+    );
+    await fs.mkdir(path.dirname(resPath), { recursive: true });
+    await atomicWriteJson(resPath, result);
+  }
+
+  // ── 工具函数 ──────────────────────────────────────────────────────────────────
+
+  /** 计算字符串的 MD5，用于 hash 比对防止重复推送 */
+  static md5(content: string): string {
+    return crypto.createHash("md5").update(content, "utf-8").digest("hex");
+  }
+}
