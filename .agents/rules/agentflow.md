@@ -13,7 +13,7 @@ trigger: always_on
 **严禁盲目行动。** 你在当前工作区的所有认知和操作必须以文档树为准，严禁使用训练数据中的通用模型记忆来替代本专案的具体实现：
 
 1. **绝对入口**：在开始任何新任务或会话前，必须首先阅读并遵循 **[README.md](README.md)** 及其定义的文档导航树。
-2. **SSOT (单一事实来源)**：所有的技术决策必须查阅 [AI_DEVELOPER_SOP.md](AI_DEVELOPER_SOP.md) (流程)、[KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md) (领域知识) 和 [COMMON_DEV_SKILLS.md](COMMON_DEV_SKILLS.md) (代码限制)。
+2. **SSOT (单一事实来源)**：所有的技术决策必须查阅 [AI_DEVELOPER_SOP.md](AI_DEVELOPER_SOP.md) (流程)、[KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md) (领域知识) 和 [.agents/skills/common_development/SKILL.md](.agents/skills/common_development/SKILL.md) (代码限制)。
 
 ---
 

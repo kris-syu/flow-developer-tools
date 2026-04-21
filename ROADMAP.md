@@ -25,6 +25,9 @@
 
 ## ✅ 已完成里程碑 (Completed)
 
+- [x] **v30.5 Physical Sync & Scaffolding** *(2026-04-22)*
+    - 实现 `pull_project` 工具：支持 ES6 真源保护的物理拉取与语义元数据自动重建
+    - 实现 `export_project` 工具：支持专案二进制 `.prj` 导出
 - [x] **v30.0 MCP Native Architecture** *(2026-04-21)*
     - 完成全文档 MCP-First 改版，废弃旧版 CLI 主导流程
     - `README.md`、`AI_DEVELOPER_SOP.md`、`MCP_SERVER_ROADMAP.md` 全面 MCP 化

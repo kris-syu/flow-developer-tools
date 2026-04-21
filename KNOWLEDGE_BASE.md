@@ -128,14 +128,13 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 ### 5.1 核心同步机制 (必读)
 
-> [!CAUTION]
-> **Agentflow 开发环境已进入"MCP 优先"时代。** 所有的项目探测、脚本读取、代码推送、缓存清理及原位测试，均应通过 **`agentflow-mcp`** 服务器提供的工具和资源完成。
-> **禁止** AI 助手直接执行 `dev-cli.py` 或 `debug-cli.py` 脚本，除非是为了调试 MCP 服务器本身。
-
-- **获取项目代码/资源**：使用 Resource URI 范式：`mcp://pde-scripts/<prj>/...` 或 `mcp://pde-context/<prj>`。
+- **项目物理化 (Bootstrap)**：使用 `pull_project` 将数据库专案全量落地为物理目录。
 - **推送代码回数据库**：使用 `push_to_pde` 工具，它会自动处理 Babel 降级、Shadow 存档及 Source Map 生成。
 - **运行时验证**：使用 `test_rhino_code` 工具，支持 Source Map 反溯及 DataMap 模拟。
-- **同步状态查看**：所有同步状态记录在 `.sync_state.json` 中，由 `agentflow-mcp` 服务自动维护。
+- **物理同步状态逻辑 (Sync Logic)**：
+    - **ES6 优先保护**：`pull_project` 检测到本地文件已被 MCP 托管（在 `sync_log.json` 中）且内容同步时，**跳过**拉取。保留本地 ES6 源码作为单一真源。
+    - **自动覆盖**：对于本地未托管的文件（即不在 `sync_log.json` 中），`pull_project` 会直接覆盖为 PDE 版本（产出为 ES3），将其纳入生命周期。
+    - **元数据重建**：`pull_project` 强制重写 `meta.yaml`, `topology.yaml`, `fields.yaml` 等元数据文件，确保本地语义环境最新。
 
 ### 5.2 本地目录结构 (Mapping Strategy)
 

@@ -4,9 +4,6 @@
 > **SSOT 导航锚点**：[README.md](README.md) -> **AI_DEVELOPER_SOP.md**
 > ---
 
-> [!CAUTION]
-> **MCP 优先**：本 SOP 所有操作均通过 **`agentflow-mcp`** MCP 工具执行。**禁止**直接调用 `dev-cli.py`、`debug-cli.py` 等旧版 CLI 脚本。
-
 本 SOP 旨在指导 AI 助手在 Agentflow 工作区内完成"勘测-开发-验证-同步"的完整生命周期。
 
 ---
@@ -18,9 +15,10 @@
 1. **环境发现**：运行 `list_projects` 获取当前环境的所有专案 ID。
 2. **组织勘察**：运行 `search_org` 熟悉部门结构、成员分布及核心职务。
 3. **API 勘察**：运行 `search_pase_docs` 或 `search_wfci_docs` 熟悉核心 API 类。
-3. **资源发现**：运行 `list_resources` 查看所有可用的虚拟资源路径。
-5. **工具熟悉**：运行 `list_tools` 熟悉 `push_to_pde`、`test_rhino_code`、`get_manager_chain` 等。
-5. **深度分析**：针对特定项目运行 `mcp://pde-context/<prjId>` 获取该专案的完整上下文。
+4. **资源发现**：运行 `list_resources` 查看所有可用的虚拟资源路径。
+5. **脚手架物化**：运行 `pull_project` 将远端专案物理同步到本地 projects 目录。
+6. **工具熟悉**：运行 `list_tools` 熟悉 `push_to_pde`、`test_rhino_code`、`export_project` 等。
+7. **深度分析**：针对特定项目运行 `mcp://pde-context/<prjId>` 获取该专案的完整上下文。
 
 ---
 
@@ -29,18 +27,20 @@
 **场景**: 收到需求或识别到 Bug 时。
 
 1. **环境连通**：`ping`
-2. **API 精准查阅 (Mandatory)**：在编写任何 Rhino 脚本前，必须通过文档引擎确认方法签名。
+2. **项目物化 (Bootstrapping)**：如果本地 `projects/` 缺项目脚本，执行 `pull_project` 全向物化。
+   - 工具：`pull_project`（内置 ES6 保护，不会覆盖本地已同步的源码）
+3. **API 精准查阅 (Mandatory)**：在编写任何 Rhino 脚本前，必须通过文档引擎确认方法签名。
    - 资源：`mcp://docs/<namespace>/class/<className>` & `mcp://docs/<namespace>/method/...`
    - 工具：`search_pase_docs` (Server/Form) / `search_wfci_docs` (RMI/DB)
-3. **提取源码**：读取目标节点的当前线上逻辑。
+4. **提取源码**：读取目标节点的当前线上逻辑。
    - 资源：`mcp://pde-scripts/<prj>/<flow>/<node>/<hook>`
-4. **理解表单**：获取表单控件结构与业务字段。
+5. **理解表单**：获取表单控件结构与业务字段。
    - 资源：`mcp://pde-forms/<prj>/<form>`
-5. **看懂流程**：通过 Mermaid 图快速理解流转拓扑。
+6. **看懂流程**：通过 Mermaid 图快速理解流转拓扑。
    - 资源：`mcp://pde-flows/<prj>`
-6. **核对执行者**：验证流程节点的派送对象与审批逻辑。
+7. **核对执行者**：验证流程节点的派送对象与审批逻辑。
    - 工具：`search_org` (查找人员/职务), `get_manager_chain` (获取汇报链), `get_org_details` (查看职务成员)
-7. **数据验证**：通过 SQL 确认数据库状态。
+8. **数据验证**：通过 SQL 确认数据库状态。
    - 工具：`sql_query`
 
 ---
