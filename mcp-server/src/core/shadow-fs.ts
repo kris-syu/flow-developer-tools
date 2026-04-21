@@ -164,6 +164,36 @@ export class ShadowFS {
     await atomicWriteJson(resPath, result);
   }
 
+  /**
+   * 检查脚本的同步状态，用于 PULL 时的覆盖策略
+   */
+  async getScriptSyncStatus(t: UriParseResult): Promise<{
+    exists: boolean;
+    isManaged: boolean;
+    isInSync: boolean;
+    localCode: string | null;
+  }> {
+    const localPath = this.uriToLocalPath(t);
+    const localCode = await this.readIfExists(localPath);
+    if (localCode === null) {
+      return { exists: false, isManaged: false, isInSync: false, localCode: null };
+    }
+
+    const log = await this.readSyncLog(t.project);
+    const entry = log[this.syncLogKey(t)];
+    if (!entry) {
+      return { exists: true, isManaged: false, isInSync: false, localCode };
+    }
+
+    const currentHash = ShadowFS.md5(localCode);
+    return {
+      exists: true,
+      isManaged: true,
+      isInSync: currentHash === entry.hash,
+      localCode
+    };
+  }
+
   // ── 工具函数 ──────────────────────────────────────────────────────────────────
 
   /** 计算字符串的 MD5，用于 hash 比对防止重复推送 */

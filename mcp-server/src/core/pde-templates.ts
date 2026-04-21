@@ -355,6 +355,29 @@ export function buildListProjectsJS(): string {
 `.trim();
 }
 
+/**
+ * 生成导出专案脚本 (Binary .prj)
+ */
+export function buildExportProjectJS(prjName: string, outPath: string): string {
+  const p = prjName.replace(/"/g, '\\"');
+  const o = outPath.replace(/"/g, '\\"');
+  return `
+(function(prjName, outPath) {
+  try {
+    var CI = pde.getControlInterface();
+    var PL = pde.getModel().getProjectElmList();
+    var prjID = null;
+    for (var i = 0; i < PL.size(); i++) {
+        if (PL.get(i).getName().equals(prjName)) { prjID = PL.get(i).getID(); break; }
+    }
+    if (!prjID) return "PROJECT_NOT_FOUND";
+    CI.exportProject(prjID, outPath);
+    return "SUCCESS";
+  } catch(e) { return "ERROR: " + e.toString(); }
+})("${p}", "${o}");
+  `.trim();
+}
+
 /** 压缩 JS 为单行（发送前调用，避免 TCP 换行符冲突） */
 export function minifyForTcp(js: string): string {
   return js.split("\n").map(l => l.trim()).filter(Boolean).join(" ");

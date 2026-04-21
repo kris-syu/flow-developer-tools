@@ -15,7 +15,10 @@ import { registerFormsResources } from "./resources/pde-forms.js";
 import { registerContextResources } from "./resources/pde-context.js";
 import { registerPushTool } from "./tools/push-tool.js";
 import {
-  buildListProjectsJS
+  buildListProjectsJS,
+  buildAllInOneJS,
+  buildExportProjectJS,
+  AllInOneResult
 } from "./core/pde-templates.js";
 import { execFile } from "node:child_process";
 import { transpileForRhino } from "./transpiler/rhino-babel.js";
@@ -23,8 +26,11 @@ import { parseRhinoError, formatRhinoError } from "./error-parser/java-error.js"
 import { executeQuery, formatAsTable } from "./core/db-client.js";
 import { createRequire } from "node:module";
 import { DocParser } from "./docs/doc-parser.js";
+import { parseResourceUri } from "./resources/pde-resource.js";
 import fs from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import path from "node:path";
+import * as yaml from "js-yaml";
 
 // 加载 .env 文件（目录不同时逐层向上查找）
 {
@@ -894,11 +900,172 @@ server.tool(
   }
 );
 
+// pull_project — 物理拉取专案脚手架与脚本
+server.tool(
+  "pull_project",
+  "物理拉取整个专案到本地 projects/ 目录（含脚本、拓扑与元数据）。具有 ES6 真源保护功能。",
+  {
+    projectName: z.string().describe("专案 ID 或名称"),
+  },
+  async ({ projectName }) => {
+    const res = await bridge.execute(buildAllInOneJS(projectName));
+    if (!res.success) throw new Error(res.error?.message || "PDE bridge failure");
+    const data: AllInOneResult = JSON.parse(res.value || "{}");
+    if ((data as any).error) throw new Error((data as any).error);
+
+    const project = data.info.name;
+    const prjPath = path.join(config.projectsRoot, project);
+    await fsPromises.mkdir(prjPath, { recursive: true });
+
+    // 1. 基础元数据
+    await fsPromises.writeFile(
+      path.join(prjPath, "meta.yaml"),
+      yaml.dump({ id: data.info.id, name: data.info.name, pulledAt: new Date().toISOString() }),
+      "utf-8"
+    );
+
+    const stats = { written: 0, skippedManaged: 0, conflicts: 0, metadata: 0 };
+
+    /** 写入脚本辅助逻辑 */
+    const writeScript = async (artifactType: string, nodeName: string, hook: string, code: string) => {
+      const uri = `mcp://pde-scripts/${encodeURIComponent(project)}/${encodeURIComponent(artifactType)}/${encodeURIComponent(nodeName)}/${encodeURIComponent(hook)}.js`;
+      const target = parseResourceUri(uri);
+      const status = await shadow.getScriptSyncStatus(target);
+      const localPath = shadow.uriToLocalPath(target);
+
+      if (status.isManaged) {
+        if (status.isInSync) {
+          stats.skippedManaged++;
+          return; // ✅ 已由 MCP 托管且同步，保留本地 ES6 真源
+        } else {
+          stats.conflicts++;
+          return; // ⚠️ 本地 ES6 已修改，禁止覆盖，需用户手动处理冲突
+        }
+      }
+
+      // 未托管 (isManaged === false) 或文件不存在 -> 写入（覆盖旧版或创建新版）
+      await fsPromises.mkdir(path.dirname(localPath), { recursive: true });
+      await fsPromises.writeFile(localPath, code, "utf-8");
+      stats.written++;
+    };
+
+    /** 写入 YAML 元数据辅助逻辑 */
+    const writeYaml = async (nodeDir: string, filename: string, content: any) => {
+      await fsPromises.mkdir(nodeDir, { recursive: true });
+      await fsPromises.writeFile(path.join(nodeDir, filename), yaml.dump(content), "utf-8");
+      stats.metadata++;
+    };
+
+    // 2. 遍历拉取
+    // 2.1 流程关卡 (Processes)
+    for (const nodeId in data.processes) {
+      const node = data.nodes.find(n => n.id === nodeId);
+      if (!node) continue;
+
+      const nodeDir = path.join(prjPath, "流程關卡", `[${node.type}]${node.name.replace(/[\\/:*?"<>|]/g, "_")}`);
+      await writeYaml(nodeDir, "meta.yaml", { id: node.id, name: node.name, type: node.type });
+
+      // 拓扑
+      const incoming = data.topology.filter(t => t.to === node.id).map(t => ({ from: t.from, label: t.label }));
+      const outgoing = data.topology.filter(t => t.from === node.id).map(t => ({ to: t.to, label: t.label, coj: t.coj }));
+      if (incoming.length || outgoing.length) {
+        await writeYaml(nodeDir, "topology.yaml", { incoming, outgoing });
+      }
+
+      const scripts = data.processes[nodeId];
+      for (const hook in scripts) {
+        const code = (scripts as any)[hook];
+        if (code && code.trim().length > 0) {
+          await writeScript("流程關卡", node.name, hook, code);
+        }
+      }
+    }
+
+    // 2.2 表单与应用 (Forms / Mfp)
+    for (const artId in data.forms) {
+      const node = data.nodes.find(n => n.id === artId);
+      if (!node) continue;
+      const artifactType = node.type === "MultiFunction" ? "應用程式" : "表單";
+      const artDir = path.join(prjPath, artifactType, node.name.replace(/[\\/:*?"<>|]/g, "_"));
+      
+      const formData = data.forms[artId];
+      await writeYaml(artDir, "meta.yaml", { id: node.id, name: node.name, type: node.type });
+      
+      // 字段
+      if (formData.items.length) {
+        const fields = formData.items.map(itm => ({ id: itm.id, name: itm.name, type: itm.type, component: itm.component }));
+        await writeYaml(artDir, "fields.yaml", fields);
+      }
+
+      // 状态 (仅限表单)
+      if (formData.states.length) {
+          await writeYaml(artDir, "states.yaml", formData.states);
+      }
+
+      // postJavaScript
+      if (formData.postJavaScript && formData.postJavaScript.trim().length > 0) {
+        await writeScript(artifactType, node.name, "postJavaScript", formData.postJavaScript);
+      }
+
+      // 表单子项事件
+      for (const item of formData.items) {
+        for (const hook in item.events) {
+          const code = item.events[hook];
+          if (code && code.trim().length > 0) {
+            await writeScript(artifactType, node.name, hook, code);
+          }
+        }
+      }
+    }
+
+    return {
+      content: [{
+        type: "text",
+        text: [
+          `✅ 项目 '${project}' PULL 完成！`,
+          `- 写入脚本: ${stats.written}`,
+          `- 保护 ES6 源码 (跳过): ${stats.skippedManaged}`,
+          `- 检测到本地冲突 (由于 ES6 修改未同步): ${stats.conflicts}`,
+          `- 重建元数据 (YAML): ${stats.metadata}`,
+          stats.conflicts > 0 ? "\n请注意：冲突文件保留了你的本地 ES6 修改，PDE 的 ES3 代码已丢弃。" : ""
+        ].join("\n")
+      }]
+    };
+  }
+);
+
+// export_project — 二进制导出
+server.tool(
+  "export_project",
+  "将专案导出为二进制 .prj 文件（用于备份或跨环境迁移）",
+  {
+    projectName: z.string().describe("专案名称"),
+    outPath:     z.string().describe("绝对路径，包含文件名 (e.g., /tmp/test.prj)"),
+  },
+  async ({ projectName, outPath }) => {
+    const res = await bridge.execute(buildExportProjectJS(projectName, outPath));
+    if (!res.success) throw new Error(res.error?.message || "PDE bridge failure");
+    
+    if (res.value === "SUCCESS") {
+      return { content: [{ type: "text", text: `✅ 导出成功：${outPath}` }] };
+    } else {
+      return { isError: true, content: [{ type: "text", text: `❌ 导出失败：${res.value}` }] };
+    }
+  }
+);
+
 // ─── 启动 ─────────────────────────────────────────────────────────────────────
 
+async function main() {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  console.error("Agentflow MCP Server running on stdio");
+}
 
-const transport = new StdioServerTransport();
-await server.connect(transport);
+main().catch((error) => {
+  console.error("Fatal error in main():", error);
+  process.exit(1);
+});
 
 // stderr 不影响 MCP stdio 通信，可安全用于日志
 console.error(`[agentflow-mcp] Server ready`);
