@@ -11,12 +11,13 @@
 // ─── 参数类型 ────────────────────────────────────────────────────────────────
 
 export interface PushArtifactParams {
-  prjName: string;   // 专案名称，用于在 PDE 内定位 Project
-  artName: string;   // 表单名称（Artifact 名），用于定位 Artifact
-  itemName: string;  // 表单控件名（"Form" 表示 LayerPane/整张表单）
-  hook: string;      // 属性名或方法名（如 "postJavaScript", "preAction", "onclick"）
-  hookType: "property" | "method" | "library";  // 对应 PDE 内的写入方式
-  code: string;      // 已经 Babel 降级后的 ES3 代码
+  prjName: string;
+  artName: string;
+  itemName?: string;
+  hook?: string;
+  hookType?: "property" | "method" | "library";
+  code?: string;
+  tasksList?: any[];
 }
 
 export interface PushProcessParams {
@@ -27,7 +28,7 @@ export interface PushProcessParams {
 }
 
 export interface AllInOneResult {
-  info: { id: string; name: string };
+  info: { id: string; name: string; start_node_id?: string; entry_node_id?: string };
   nodes: NodeInfo[];
   processes: Record<string, ProcessScripts>;
   forms: Record<string, FormData>;
@@ -50,6 +51,10 @@ export interface ProcessScripts {
   timeoutAction: string;
   dispatchAction: string;
   endConditionScript: string;
+  startAction?: string; // IAP specific
+  endAction?: string;   // IAP specific
+  entry_node_id?: string;
+  exit_node_ids?: string[];
 }
 
 export interface FormData {
@@ -61,10 +66,25 @@ export interface FormData {
 export interface FormItem {
   id: string;
   name: string;
+  text?: string;
   type: string;
+  db_info?: string;
   component: string;
   events: Record<string, string>;
   flowScript: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  row?: number;
+  col?: number;
+  taborder?: number;
+  columns?: Array<{
+    id: string;
+    name: string;
+    type: string;
+    db_info: string;
+  }>;
 }
 
 export interface FormState {
@@ -83,6 +103,20 @@ export interface FapInfo {
   id: string;
   artID: string;
   name: string;
+}
+
+export interface InspectComponentParams {
+  prjName: string;
+  artName: string;
+  itemID: string;
+}
+
+export interface UpdateComponentPropertyParams {
+  prjName: string;
+  artName: string;
+  itemID: string;
+  key: string;
+  value: string;
 }
 
 // ─── 模板函数（核心） ─────────────────────────────────────────────────────────
@@ -112,18 +146,36 @@ export function buildAllInOneJS(prjQuery: string): string {
     };
 
     var getTable = function(t) {
-      if (t == "Process") return "Pro_GenInf";
-      if (t == "IntegratedAuthorizationProcess") return "Iap_GenInf";
-      if (t == "SignProcess") return "Sign_GenInf";
-      if (t == "MultiFunction") return "Mfp_GenInf";
+      if (t == "IntegratedAuthorizationProcess" || t == "IapProcess") return "Iap_GenInf";
+      if (t == "Countersign" || t == "SignProcess" || t == "Sign_GenInf") return "Sign_GenInf";
+      if (t == "CreateProcess" || t == "CallProcess") return "CreatePro_GenInf";
+      if (t == "MultiFunction" || t == "MfpProcess") return "Mfp_GenInf";
+      if (t == "Process" || t == "Pro_GenInf") return "Pro_GenInf";
+      if (t == "WebServicesProcess") return "WSR_GenInf";
+      if (t == "GatherProcess") return "GPro_GenInf";
+      if (t == "DBAdapterProcess") return "DBA_GenInf";
       return t + "_GenInf";
     };
 
-    var pList = (typeof pm.getAllProcess === "function") ? pm.getAllProcess() : pm.getProElmList();
-    for (var i = 0; i < pList.size(); i++) {
-      var p = pList.get(i);
+    var allProcs = [];
+    var addL = function(l) { if (l) { for (var j=0; j<l.size(); j++) allProcs.push(l.get(j)); } };
+    addL(typeof pm.getAllProcess === "function" ? pm.getAllProcess() : pm.getProElmList());
+    addL(typeof pm.getAllCountersign === "function" ? pm.getAllCountersign() : pm.getCountersignList());
+    addL(typeof pm.getAllIntegratedAuthorizationProcess === "function" ? pm.getAllIntegratedAuthorizationProcess() : pm.getIntegratedAuthorizationProcessList());
+    addL(typeof pm.getAllCreateProcess === "function" ? pm.getAllCreateProcess() : pm.getCreateProcessList());
+    addL(typeof pm.getAllCallProcess === "function" ? pm.getAllCallProcess() : null);
+    addL(typeof pm.getAllWebServicesProcess === "function" ? pm.getAllWebServicesProcess() : pm.getWebServicesProcessList());
+    addL(typeof pm.getAllGatherProcess === "function" ? pm.getAllGatherProcess() : pm.getGatherProcessList());
+    addL(typeof pm.getAllDBAdapterProcess === "function" ? pm.getAllDBAdapterProcess() : pm.getDBAdapterProcessList());
+
+    for (var i = 0; i < allProcs.length; i++) {
+      var p = allProcs[i];
       var pID = String(p.getID());
       var nt = String(p.getClass().getSimpleName().replace("My", ""));
+      if (nt === "IntegratedAuthorizationProcess") nt = "IapProcess";
+      if (nt === "Countersign") nt = "SignProcess";
+      if (nt === "CreateProcess") nt = "CallProcess";
+      
       var tbl = getTable(nt);
       res.nodes.push({
         id: pID, name: String(p.getName()),
@@ -138,6 +190,11 @@ export function buildAllInOneJS(prjQuery: string): string {
         dispatchAction:     (typeof p.getDispatchAction === "function")     ? String(p.getDispatchAction() || "")     : "",
         endConditionScript: (typeof p.getEndConditionScript === "function") ? String(p.getEndConditionScript() || "") : ""
       };
+      // IAP specific actions
+      if (tbl === "Iap_GenInf") {
+          if (typeof p.getStartAction === "function") res.processes[pID].startAction = String(p.getStartAction() || "");
+          if (typeof p.getEndAction === "function") res.processes[pID].endAction = String(p.getEndAction() || "");
+      }
     }
 
     var it = pm.getArtifactMap().values().iterator();
@@ -153,31 +210,203 @@ export function buildAllInOneJS(prjQuery: string): string {
       var itms = a.getArtFormItemList();
       for (var j = 0; j < itms.size(); j++) {
         var itm = itms.get(j);
-        var evs = {};
         var props = itm.getProperties();
+        var evs = {};
         var keys = props.propertyNames();
         while (keys.hasMoreElements()) {
           var k = keys.nextElement();
           var kStr = String(k);
           if (kStr.indexOf("on") === 0 && !/Order$/.test(kStr)) evs[kStr] = String(props.getProperty(k) || "");
         }
-        aData.items.push({
-          id: String(itm.getID()), name: String(itm.getName()),
-          type: String(itm.getCmpType()),
+        var bounds = String(props.getProperty("bounds") || "0,0,0,0").split(",");
+        var x = parseInt(bounds[0] || itm.getX() || "0");
+        var y = parseInt(bounds[1] || itm.getY() || "0");
+        var w = parseInt(bounds[2] || itm.getWidth() || "0");
+        var h = parseInt(bounds[3] || itm.getHeight() || "0");
+        var text = String(props.getProperty("UTF-8text") || props.getProperty("text") || "");
+        var dbType = String(props.getProperty("dbtype") || "");
+        var dbSize = String(props.getProperty("dbsize") || "");
+        var realType = String(props.getProperty("type") || String(itm.getClass().getSimpleName()).replace("My", ""));
+        if (realType.indexOf("fcomponent.") === 0) realType = realType.substring(11);
+
+        var itemData = {
+          id: String(itm.getID()), 
+          name: String(itm.getName()),
+          text: text,
+          type: realType,
+          db_info: dbType + (dbSize ? "(" + dbSize + ")" : ""),
+          x: x, y: y, width: w, height: h,
+          row: Number(props.getProperty("row") || 0),
+          col: Number(props.getProperty("col") || 0),
+          taborder: Number(props.getProperty("taborder") || -1),
           component: (typeof itm.getComponent === "function") ? String(itm.getComponent() || "") : String(props.getProperty("component") || ""),
           events: evs,
           flowScript: String(props.getProperty("flowScript") || "")
-        });
+        };
+
+        // Table Column Extraction
+        if (realType.indexOf("Table") !== -1 || realType.indexOf("Grid") !== -1) {
+            var colStr = String(props.getProperty("UTF-8column") || props.getProperty("column") || "");
+            var dbStr = String(props.getProperty("columnDB") || "");
+            if (colStr) {
+                var cols = colStr.split(";");
+                var dbs = dbStr.split(";");
+                itemData.columns = [];
+                for (var k = 0; k < cols.length; k++) {
+                    var cParts = cols[k].split(",");
+                    if (cParts.length >= 2) {
+                        var dbParts = (dbs[k] || "").split(",");
+                        itemData.columns.push({
+                            id: cParts[0],
+                            name: cParts[1],
+                            type: cParts[5] || "String",
+                            db_info: dbParts.join("(") + (dbParts.length > 1 ? ")" : "")
+                        });
+                    }
+                }
+            }
+        }
+
+        aData.items.push(itemData);
       }
       res.forms[aID] = aData;
     }
 
-    var links = (typeof pm.getFlowLinkList === "function") ? pm.getFlowLinkList() : null;
-    if (links) {
-      for (var i = 0; i < links.size(); i++) {
-        var l = links.get(i);
-        res.topology.push({ from: String(l.getFromID()), to: String(l.getToID()), label: String(l.getTriggerState() || ""), coj: (typeof l.getCojID === "function") ? String(l.getCojID() || "") : "" });
+    var resolveLabel = function(condID, isStart) {
+      if (!condID) return isStart ? "Initialization" : "AUTO";
+      var cond = pm.getCondTerm(condID);
+      if (!cond) return isStart ? "Initialization" : "AUTO";
+      var states = cond.getArtStateIDList();
+      if (states && states.size() > 0) {
+        var sID = states.get(0);
+        if (typeof pm.getArtStateName === "function") {
+           var name = pm.getArtStateName(sID);
+           if (name) return String(name);
+        }
+        var aID = "ART" + sID.substring(3);
+        var art = pm.getArtifactMap().get(aID);
+        if (art) {
+          var state = art.getArtState(sID);
+          if (state) return String(state.getName() || "AUTO");
+        }
       }
+      if (typeof cond.getName === "function") {
+         var n = cond.getName();
+         if (n && n !== "null") return String(n);
+      }
+      return isStart ? "Initialization" : "AUTO";
+    };
+
+    /* 3. Fetch Topology (Links) - Robust Logic */
+    var links = [];
+    if (typeof pm.getFlowLinkList === 'function' && pm.getFlowLinkList()) {
+      var fl = pm.getFlowLinkList();
+      for (var i = 0; i < fl.size(); i++) {
+        var l = fl.get(i);
+        var condID = (typeof l.getCojID === 'function') ? String(l.getCojID() || "") : "";
+        links.push({ 
+          from: String(l.getFromID()), to: String(l.getToID()), 
+          label: resolveLabel(condID, false), 
+          coj: condID
+        });
+      }
+    } else {
+      for (var i = 0; i < allProcs.length; i++) {
+        var p = allProcs[i];
+        
+        // 扫描从开始节点进入的链接
+        if (typeof p.getFromStartLinkList === "function") {
+          var fsl = p.getFromStartLinkList();
+          if (fsl) {
+            for (var j = 0; j < fsl.size(); j++) {
+              var l = fsl.get(j);
+              var condID = (typeof l.getCondTermID === "function") ? String(l.getCondTermID() || "") : "";
+              links.push({
+                from: String(l.getFromProcessID()),
+                to: String(l.getToProcessID()),
+                label: resolveLabel(condID, true),
+                coj: condID
+              });
+            }
+          }
+        }
+
+        // 扫描输出链接 (含指向结束节点)
+        var toLinks = (typeof p.getToLinkIDList === "function") ? p.getToLinkIDList() : null;
+        if (toLinks) {
+          for (var j = 0; j < toLinks.size(); j++) {
+            var l = toLinks.get(j);
+            var condID = (typeof l.getCondTermID === "function") ? String(l.getCondTermID() || "") : "";
+            links.push({
+              from: String(l.getFromProcessID()),
+              to: String(l.getToProcessID()),
+              label: resolveLabel(condID, false),
+              coj: condID
+            });
+          }
+        }
+      }
+    }
+    res.topology = links;
+
+    // 3.5 Discover Control Nodes (Start/End) from topology
+    var discoveredIDs = {};
+    for (var i=0; i<res.nodes.length; i++) discoveredIDs[res.nodes[i].id] = true;
+    
+    for (var i=0; i<links.length; i++) {
+        var l = links[i];
+        [l.from, l.to].forEach(function(id) {
+            if (!discoveredIDs[id]) {
+                var name = id;
+                var parentID = res.info.id;
+                if (id.indexOf("Start") === 0) {
+                    name = "START";
+                    var suffix = id.substring(5);
+                    if (res.processes[suffix]) parentID = suffix;
+                    else if (suffix.indexOf("PRO") === 0 && res.processes[suffix]) parentID = suffix;
+                } else if (id.indexOf("End") === 0) {
+                    name = "END";
+                    var suffix = id.substring(3);
+                    if (res.processes[suffix]) parentID = suffix;
+                }
+                
+                res.nodes.push({
+                    id: id,
+                    name: name,
+                    parentID: parentID,
+                    type: "Control",
+                    table: ""
+                });
+                discoveredIDs[id] = true;
+            }
+        });
+    }
+
+    // 3.6 Identify Entry/Exit Nodes for all processes
+    for (var i=0; i<links.length; i++) {
+        var l = links[i];
+        if (l.from.indexOf("Start") === 0) {
+            var suffix = l.from.substring(5);
+            if (res.processes[suffix]) {
+                res.processes[suffix].entry_node_id = l.to;
+            } else {
+                // Check if target node's parent is the root project
+                for (var j=0; j<res.nodes.length; j++) {
+                    if (res.nodes[j].id === l.to && res.nodes[j].parentID === res.info.id) {
+                        res.info.start_node_id = l.from;
+                        res.info.entry_node_id = l.to;
+                        break;
+                    }
+                }
+            }
+        }
+        if (l.to.indexOf("End") === 0) {
+            var suffix = l.to.substring(3);
+            if (res.processes[suffix]) {
+                if (!res.processes[suffix].exit_node_ids) res.processes[suffix].exit_node_ids = [];
+                res.processes[suffix].exit_node_ids.push(l.from);
+            }
+        }
     }
 
     var faps = (typeof pm.getAllFreqAp === "function") ? pm.getAllFreqAp() : (typeof pm.getFreqapList === "function" ? pm.getFreqapList() : null);
@@ -201,9 +430,7 @@ export function buildAllInOneJS(prjQuery: string): string {
  * 生成推送表单脚本（Artifact），支持 property / method / library 三种写入类型
  */
 export function buildPushArtifactJS(p: PushArtifactParams): string {
-  // JSON.stringify 确保代码字符串被正确转义（含换行、引号等）
-  const codeJson = JSON.stringify(p.code);
-  const tasksJson = JSON.stringify([{
+  const tasksJson = p.tasksList ? JSON.stringify(p.tasksList) : JSON.stringify([{
     item: p.itemName,
     hook: p.hook,
     type: p.hookType,
@@ -245,13 +472,37 @@ export function buildPushArtifactJS(p: PushArtifactParams): string {
         if (task.hook.indexOf("onChange") === 0) itm.getProperties().setProperty("onChangeOrder", "1");
       } else if (task.type === "method") {
         var xml = String(itm.getProperties().getProperty("flowScript") || "");
-        if (!xml || xml.trim().length == 0) xml = '<?xml version="1.0" encoding="UTF-8"?><FormScript></FormScript>';
+        if (!xml || xml.trim().length == 0) {
+            xml = '<?xml version="1.0" encoding="UTF-8"?>\\r\\n<Script version="2.0" saveVersion="3.0">\\r\\n</Script>\\r\\n';
+        }
         var encoded = java.util.Base64.getEncoder().encodeToString(new java.lang.String(task.content).getBytes("UTF-8"));
-        var mKey = 'name="' + task.hook + '"';
-        if (xml.indexOf(mKey) > -1) {
-          xml = xml.replace(new RegExp('<Method[^>]*name="' + task.hook + '"[^>]*>[\\s\\S]*?<\\/Method>'), '<Method name="' + task.hook + '" hash="0">' + encoded + '</Method>');
+        // PDE only renders Method tags whose hash attribute is non-zero.
+        // Compute Java String.hashCode() of the raw script content so PDE
+        // displays the Action in the designer without any special-casing.
+        var hashVal = new java.lang.String(task.content).hashCode();
+        
+        var evName = task.hook;
+        var mName = task.hook;
+        if (task.hook === "action") {
+           mName = "actionPerformed";
+        }
+
+        // Check if EventSet exists
+        var esKey = 'name="' + evName + '"';
+        if (xml.indexOf('<EventSet') > -1 && xml.indexOf(esKey) > -1) {
+             var esRegex = new RegExp('(<EventSet[^>]*name="' + evName + '"[^>]*>)([\\\\s\\\\S]*?)(<\\\\/EventSet>)');
+             xml = xml.replace(esRegex, function(match, p1, p2, p3) {
+                 if (p2.indexOf('name="' + mName + '"') > -1) {
+                     return p1 + p2.replace(new RegExp('<Method[^>]*name="' + mName + '"[^>]*>[\\\\s\\\\S]*?<\\\\/Method>'), 
+                                           '<Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>') + p3;
+                 } else {
+                     return p1 + p2 + '\\r\\n        <Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>\\r\\n    ' + p3;
+                 }
+             });
         } else {
-          xml = xml.replace("</FormScript>", '<Method name="' + task.hook + '" hash="0">' + encoded + '</Method></FormScript>');
+             // Append new EventSet
+             var newEs = '    <EventSet name="' + evName + '">\\r\\n        <Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>\\r\\n    </EventSet>\\r\\n';
+             xml = xml.replace("</Script>", newEs + "</Script>");
         }
         itm.getProperties().setProperty("flowScript", xml);
       } else if (task.type === "library") {
@@ -262,7 +513,16 @@ export function buildPushArtifactJS(p: PushArtifactParams): string {
     PM.updateArtifact(TA);
     PM.setProjectModify(true);
     var ok = M.saveDataToDB();
-    if (ok) { CI.refresh(); return "SUCCESS"; }
+    if (ok) {
+      CI.refresh();
+      // Force the PDE ScriptManager to reload from the updated flowScript.
+      // FormModel.loadScript() only runs on artifact open, so after a Rhino-based
+      // property write we must explicitly trigger a script viewer reload and
+      // re-set the open object so the designer rebuilds its in-memory state.
+      try { CI.loadScriptViewerContent(); } catch(ignored) {}
+      try { CI.setOpenObject(TA); } catch(ignored) {}
+      return "SUCCESS";
+    }
     return "FAIL_SAVE";
   } catch(e) { return "ERROR: " + e.toString(); }
 })(${JSON.stringify(p.artName)}, ${JSON.stringify(p.prjName)}, ${tasksJson});
@@ -295,9 +555,16 @@ export function buildPushProcessJS(p: PushProcessParams): string {
       var PE = PL.get(i);
       if (prjName && !PE.getName().equals(prjName)) continue;
       var pm = M.getProjectModel(PE.getID(), true);
-      var pList = (typeof pm.getAllProcess === "function") ? pm.getAllProcess() : pm.getProElmList();
-      for (var j = 0; j < pList.size(); j++) {
-        if (pList.get(j).getID().equals(nodeID)) { node = pList.get(j); break; }
+      var allProcs = [];
+      var addL = function(l) { if (l) { for (var k=0; k<l.size(); k++) allProcs.push(l.get(k)); } };
+      addL(typeof pm.getAllProcess === "function" ? pm.getAllProcess() : pm.getProElmList());
+      addL(typeof pm.getAllCountersign === "function" ? pm.getAllCountersign() : pm.getCountersignList());
+      addL(typeof pm.getAllIntegratedAuthorizationProcess === "function" ? pm.getAllIntegratedAuthorizationProcess() : pm.getIntegratedAuthorizationProcessList());
+      addL(typeof pm.getAllCreateProcess === "function" ? pm.getAllCreateProcess() : pm.getCreateProcessList());
+      addL(typeof pm.getAllCallProcess === "function" ? pm.getAllCallProcess() : null);
+      
+      for (var j = 0; j < allProcs.length; j++) {
+        if (String(allProcs[j].getID()).equals(nodeID)) { node = allProcs[j]; break; }
       }
       if (node) break;
     }
@@ -375,6 +642,85 @@ export function buildExportProjectJS(prjName: string, outPath: string): string {
     return "SUCCESS";
   } catch(e) { return "ERROR: " + e.toString(); }
 })("${p}", "${o}");
+  `.trim();
+}
+
+/**
+ * 生成组件全量属性查询脚本
+ */
+export function buildInspectComponentJS(p: InspectComponentParams): string {
+  const q = JSON.stringify(p);
+  return `
+(function(params) {
+  try {
+    var F = pde, M = F.getModel(), PL = M.getProjectElmList(), PM = null;
+    for (var i = 0; i < PL.size(); i++) {
+      var PE = PL.get(i);
+      if (PE.getName().equals(params.prjName)) { PM = M.getProjectModel(PE.getID(), true); break; }
+    }
+    if (!PM) throw "Project not found: " + params.prjName;
+    var AM = PM.getArtifactMap(), TA = null, it = AM.values().iterator();
+    while (it.hasNext()) { var a = it.next(); if (String(a.getName()).trim().equals(params.artName)) { TA = a; break; } }
+    if (!TA) throw "Artifact not found: " + params.artName;
+
+    var itms = TA.getArtFormItemList();
+    var itm = null;
+    for (var j = 0; j < itms.size(); j++) {
+      if (itms.get(j).getID().equals(params.itemID) || itms.get(j).getName().equals(params.itemID)) {
+        itm = itms.get(j); break;
+      }
+    }
+    if (!itm) throw "Item not found: " + params.itemID;
+
+    var res = { id: String(itm.getID()), name: String(itm.getName()), class: String(itm.getClass().getName()), properties: {} };
+    var props = itm.getProperties();
+    var keys = props.propertyNames();
+    while (keys.hasMoreElements()) {
+      var k = keys.nextElement();
+      res.properties[String(k)] = String(props.getProperty(k) || "");
+    }
+    return JSON.stringify(res);
+  } catch(e) { return JSON.stringify({ error: e.toString() }); }
+})(${q});
+  `.trim();
+}
+
+/**
+ * 生成原子化属性更新脚本
+ */
+export function buildUpdateComponentPropertyJS(p: UpdateComponentPropertyParams): string {
+  const q = JSON.stringify(p);
+  return `
+(function(params) {
+  try {
+    var F = pde, M = F.getModel(), CI = F.getControlInterface(), PL = M.getProjectElmList(), PM = null;
+    for (var i = 0; i < PL.size(); i++) {
+      var PE = PL.get(i);
+      if (PE.getName().equals(params.prjName)) { PM = M.getProjectModel(PE.getID(), true); break; }
+    }
+    if (!PM) throw "Project not found: " + params.prjName;
+    var AM = PM.getArtifactMap(), TA = null, it = AM.values().iterator();
+    while (it.hasNext()) { var a = it.next(); if (String(a.getName()).trim().equals(params.artName)) { TA = a; break; } }
+    if (!TA) throw "Artifact not found: " + params.artName;
+
+    var itms = TA.getArtFormItemList();
+    var itm = null;
+    for (var j = 0; j < itms.size(); j++) {
+      if (itms.get(j).getID().equals(params.itemID) || itms.get(j).getName().equals(params.itemID)) {
+        itm = itms.get(j); break;
+      }
+    }
+    if (!itm) throw "Item not found: " + params.itemID;
+
+    itm.getProperties().setProperty(params.key, params.value);
+    
+    PM.updateArtifact(TA);
+    PM.setProjectModify(true);
+    var ok = M.saveDataToDB();
+    if (ok) { CI.refresh(); return "SUCCESS"; }
+    return "FAIL_SAVE";
+  } catch(e) { return "ERROR: " + e.toString(); }
+})(${q});
   `.trim();
 }
 

@@ -20,15 +20,16 @@ import {
   buildPushArtifactJS, buildPushProcessJS, buildClearCacheJS,
   type PushArtifactParams,
 } from "../core/pde-templates.js";
-import { parseResourceUri, type UriParseResult } from "../resources/pde-resource.js";
+import { parseResourceUri } from "../resources/pde-resource.js";
+import { type UriParseResult } from "../core/shadow-fs.js";
 
 // ─── Zod Schema（锁定输入契约）────────────────────────────────────────────────
 
 export const PushToolInput = z.object({
   resourceUri: z.string()
     .regex(
-      /^mcp:\/\/pde-scripts\/[^/]+\/[^/]+\/[^/]+\/[^/]+(?:\.js)?$/,
-      "URI 格式错误，期望：mcp://pde-scripts/{project}/{type}/{node}/{hook}.js"
+      /^mcp:\/\/pde-scripts\/[^/]+\/[^/]+\/.+\/[^/]+(?:\.js)?$/,
+      "URI 格式错误，期望：mcp://pde-scripts/{project}/{type}/{nodePath}/{hook}.js"
     )
     .describe("目标虚拟 URI，指定写入位置"),
 
@@ -74,7 +75,7 @@ export function registerPushTool(
 
 // ─── 管道执行（独立函数，便于测试）──────────────────────────────────────────
 
-async function executePushPipeline(
+export async function executePushPipeline(
   input: PushToolInputType,
   bridge: PDEBridge,
   shadow: ShadowFS
@@ -108,7 +109,7 @@ async function executePushPipeline(
   if (prevHash === newHash) {
     return okResult([
       `⏭️  跳过推送：内容未变化`,
-      `   ${target.nodeName} / ${target.hook}`,
+      `   ${target.nodePath} / ${target.hook}`,
       `   Hash: ${newHash.slice(0, 8)}...`,
     ]);
   }
@@ -119,26 +120,34 @@ async function executePushPipeline(
   await shadow.writeSource(localPath, input.code);
 
   // ══════════════════════════════════════════════════════════════════════════
-  // STEP 2 — Babel 降级编译
+  // STEP 2 — Babel 降级编译 (仅 Server 端)
   // ══════════════════════════════════════════════════════════════════════════
-  let transpiledCode: string;
-  let sourceMapObj: object | null;
-  let transformSummary: string[];
+  let transpiledCode: string = input.code;
+  let sourceMapObj: object | null = null;
+  let transformSummary: string[] = [];
 
-  try {
-    const transpiled = await transpileForRhino(input.code, {
-      sourceMap: true,
-      sourceUri: input.resourceUri,
-    });
-    transpiledCode = transpiled.transpiledCode;
-    sourceMapObj = transpiled.sourceMap;
-    transformSummary = transpiled.transformSummary;
-  } catch (e: any) {
-    await shadow.rollback(localPath, previousCode);
-    if (e instanceof BabelUnsupportedSyntaxError) {
-      return errResult(`Babel 转译失败：${e.message}\n\n本地存档已回滚。`);
+  const BROWSER_EVENTS = ['onchange', 'onclick', 'onfocus', 'onkeypress', 'onmouseout', 'onmouseover', 'onload'];
+  const lowHook = target.hook.toLowerCase();
+  const isBrowser = target.hook === "postJavaScript" || BROWSER_EVENTS.some(ev => lowHook.startsWith(ev));
+
+  if (!isBrowser) {
+    try {
+      const transpiled = await transpileForRhino(input.code, {
+        sourceMap: true,
+        sourceUri: input.resourceUri,
+      });
+      transpiledCode = transpiled.transpiledCode;
+      sourceMapObj = transpiled.sourceMap;
+      transformSummary = transpiled.transformSummary;
+    } catch (e: any) {
+      await shadow.rollback(localPath, previousCode);
+      if (e instanceof BabelUnsupportedSyntaxError) {
+        return errResult(`Babel 转译失败：${e.message}\n\n本地存档已回滚。`);
+      }
+      return errResult(`Babel 转译异常：${e.message}\n\n本地存档已回滚。`);
     }
-    return errResult(`Babel 转译异常：${e.message}\n\n本地存档已回滚。`);
+  } else {
+    transformSummary.push("跳过转译（浏览器端原生支持）");
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -232,7 +241,7 @@ async function executePushPipeline(
     `✅ Dual-Write 管道执行完成`,
     ``,
     `📁 本地存档：${localPath}`,
-    `🗄️  PDE 数据库：${target.project} / ${target.nodeName} / ${target.hook}`,
+    `🗄️  PDE 数据库：${target.project} / ${target.nodePath} / ${target.hook}`,
     ``,
     transformSummary.length > 0
       ? `🔄 透明转译 (${transformSummary.length} 项)：\n   ${transformSummary.join("\n   ")}`
@@ -250,10 +259,16 @@ async function executePushPipeline(
 // ─── 辅助：根据目标类型选择推送模板 ─────────────────────────────────────────
 
 function buildPushCommand(target: UriParseResult, es3Code: string): string {
+  const parts = target.nodePath.split("/");
+  const artName = parts[0];
+  // 如果 nodePath 有多层，则最后一层是 itemName；
+  // 如果只有一层，则默认为 "Form"（表示 Artifact 自身，如 LayerPane）
+  let itemName = parts.length > 1 ? parts[parts.length - 1] : "Form";
+
   if (target.artifactType === "流程關卡") {
     if (!target.nodeId) {
       throw new Error(
-        `推送流程节点需要 nodeId，但 sync_log 中未找到 ${target.nodeName} 的记录。\n` +
+        `推送流程节点需要 nodeId，但 sync_log 中未找到 ${target.nodePath} 的记录。\n` +
         `解决方案：先通过 Read Resource 读取该文件（触发 pull），再重试 push。`
       );
     }
@@ -265,15 +280,15 @@ function buildPushCommand(target: UriParseResult, es3Code: string): string {
     });
   } else {
     // 表單 / 應用程式
-    // hookType 判断：browser event → property，rhino method → method，library → library
     const isProperty = target.hook.startsWith("on") || target.hook === "postJavaScript";
     const hookType = isProperty ? "property" : "method";
+
+    const tasksList = [{ item: target.nodeId || itemName || "Form", hook: target.hook, type: hookType, content: es3Code }];
+
     return buildPushArtifactJS({
       prjName: target.project,
-      artName: target.nodeName,
-      itemName: target.itemName ?? (target.hook === "postJavaScript" ? "Form" : target.hook),
-      hook: target.hook,
-      hookType,
+      artName: artName,
+      tasksList: tasksList,
       code: es3Code,
     });
   }
