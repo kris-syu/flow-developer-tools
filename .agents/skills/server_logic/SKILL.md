@@ -16,6 +16,10 @@ Server-side scripts execute within the PASE (Process Application Server Engine).
 ## Safety Rules (CRITICAL)
 - **Data Integrity**: Always use `Server.setArtInstance(artIns)` to persist changes made to form data back to the database.
 - **SQL Security**: Use parameterized queries with `?` placeholders when using `Database.query()` or `Server.execSQL()` to prevent SQL injection.
+- **Action Wrapper**:
+    - Form Actions: MUST be wrapped in `{ALL: }`.
+    - Sign Node (会签) actions: MUST be wrapped in phase keywords: `{CSANNEX: }`, `{CSAUDIT: }`, `{CSSIGN: }`, or `{CSREVIEW: }`.
+    - Process Node (普通节点) actions: **DO NOT** use any wrappers. Write code directly.
 - **Sync Reliability**: When pushing code via `push_to_pde`, ensure the PDE Designer state is reset (automated by MCP tool) to avoid design-time inconsistency.
 
 ## Common Tasks

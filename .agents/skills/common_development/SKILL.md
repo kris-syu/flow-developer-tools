@@ -18,45 +18,36 @@ Agentflow scripts run on an ancient Java Rhino engine. Although the MCP Server a
 - **Array Methods**: Forbidden: `forEach`, `map`, `filter`, `reduce` (unless polyfilled).
 - **JSON**: No native `JSON` object. Use `com.flowring.shenzhen.shim.JSON.parse()` and `JSON.stringify()`.
 
+### Environment Segregation & Permissions
+- **Rhino Environment** (e.g., `ActionPerform`, `openFormAction`):
+    - **Host**: Tomcat / PASE Server.
+    - **Permissions**: Full access to `PASE API` (Form, Server, Database), `dataMap`, `SessionConnection`, and `java.*`.
+    - **Usage**: Mandatory for all database operations, complex validations, and initial form data population.
+- **Browser Environment** (e.g., `onclick`, `onLoad`):
+    - **Host**: User Browser.
+    - **Permissions**: **No** access to `FormAPI` (the `Form` object is undefined). **No** access to database or `loadLibrary`.
+    - **Standard Access**: Use the **`DynamicForm`** object to access and modify form fields.
+    - **Usage**: Strictly for UI interactions, animations, and immediate client-side feedback.
+
 ### Persistent Invariants
-- **onLoad Integrity**: For Form `onLoad` scripts, the meta-property `onLoadOrder="1"` must be present in the target PDE property to prevent design-time `NumberFormatException`.
+- **Database Standards**: 
+    - Business tables reside in `AF40_MT`.
+    - **Global Connection**: Use full path `AF40_MT.dbo.[Table]`.
+    - **SessionConnection**: Use `Database.once("AF40_MT")`. No full path needed as it is bound via `AF_DBServer`.
+    - **Reuse**: Mandatory reuse of `com.flowring.shenzhen.DB` library.
+- **onLoad Integrity**: Meta-property `onLoadOrder="1"` is required in PDE to prevent `NumberFormatException`.
+- **Start Node Semantic**: Links from START to the first node use `trigger_state: Initialization`.
 
-## Common Tasks
-
-### Scaffolding & Bootstrapping
-- **`pull_project`**: The primary tool to materialize a project's physical directory structure and scripts. It respects local ES6 source code and will not overwrite synced files.
-- **Sync Routine**: `Pull (Get Baseline) -> Edit (ES6) -> Test (Rhino Eval) -> Push (Babel ES3)`.
-
-### Library Management
-| Method | Target | Local Path |
-| :--- | :--- | :--- |
-| **`#include Name;`** | Form Library | `表單/<Form>/__lib__/<Name>.js` |
-| **`loadLibrary("pkg")`** | Global Library | `library/` |
-
-### Context Compatibility (Server/Client)
-Use the following pattern for code intended to run on both PASE (Server) and Tomcat (Client):
-```javascript
-loadLibrary("com.flowring.shenzhen.Context");
-var CONTEXT = getContext(); 
-// CONTEXT_TYPE will be "Server" or "Client"
-```
-
-### Complex DataMap Handling (Vector<HashMap>)
-When initializing tables or sub-forms:
-```javascript
-var vec = new java.util.Vector();
-var row = new java.util.HashMap();
-row.put("FieldID", "Value");
-vec.add(row);
-dataMap.put("table_field", vec);
-```
+## Data Interaction Pattern
+- **Preloading Data**: Must occur in `openFormAction` (Rhino) using `Form.setAppValue("field", value)`.
+- **Saving Data**: Must occur in button `ActionPerform` (Rhino) using `Form.getAppValue("field")` and database update.
 
 ## What Good Looks Like
-- **Logging**: All critical operations include a contextual log header: `[Project][Node][TaskID]`.
-- **Fault Tolerance**: Business logic is wrapped in `try-catch` with `CONTEXT.addErrLog`.
-- **Synchronization**: Local `.js` files use ES6+ but avoid `async/await` (which MCP cannot down-level).
+- **Logging**: Include contextual header `[Project][Node][TaskID]`.
+- **Fault Tolerance**: Wrap business logic in `try-catch` with `CONTEXT.addErrLog`.
+- **Keywords**: Use `obj["delete"]()` instead of `obj.delete()` to avoid parser conflicts.
 
 ## Agent Usage
 - **Validation**: Use `test_rhino_code` to verify logic before pushing.
-- **Sync**: Always prompt to `clear_cache` (target: "tomcat-form") after pushing UI logic.
-- **Diagnostics**: Combine `sql_query` with `addDebugLog` for deep runtime observation.
+- **Sync**: Always run `clear_cache` (target: "tomcat-form") after pushing UI logic.
+- **Diagnostics**: Use `sql_query` to verify data state after Rhino actions.

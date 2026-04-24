@@ -40,8 +40,11 @@ export interface NodeInfo {
   id: string;
   name: string;
   parentID: string;
-  type: string;   // "Process" | "SignProcess" | "Art" 等
-  table: string;  // "Pro_GenInf" | "Sign_GenInf" | "Art_GenInf" 等
+  type: string;
+  table: string;
+  auto_exec?: boolean;
+  pro_sign?: boolean;
+  assign_policy?: string;
 }
 
 export interface ProcessScripts {
@@ -51,16 +54,18 @@ export interface ProcessScripts {
   timeoutAction: string;
   dispatchAction: string;
   endConditionScript: string;
-  startAction?: string; // IAP specific
-  endAction?: string;   // IAP specific
+  startAction?: string;
+  endAction?: string;
   entry_node_id?: string;
   exit_node_ids?: string[];
+  is_auto?: boolean;
 }
 
 export interface FormData {
   postJavaScript: string;
   items: FormItem[];
   states: FormState[];
+  events?: Record<string, string>;
 }
 
 export interface FormItem {
@@ -167,6 +172,7 @@ export function buildAllInOneJS(prjQuery: string): string {
     addL(typeof pm.getAllWebServicesProcess === "function" ? pm.getAllWebServicesProcess() : pm.getWebServicesProcessList());
     addL(typeof pm.getAllGatherProcess === "function" ? pm.getAllGatherProcess() : pm.getGatherProcessList());
     addL(typeof pm.getAllDBAdapterProcess === "function" ? pm.getAllDBAdapterProcess() : pm.getDBAdapterProcessList());
+    addL(typeof pm.getAllMfpProcess === "function" ? pm.getAllMfpProcess() : (typeof pm.getMfpProcessList === "function" ? pm.getMfpProcessList() : null));
 
     for (var i = 0; i < allProcs.length; i++) {
       var p = allProcs[i];
@@ -177,18 +183,27 @@ export function buildAllInOneJS(prjQuery: string): string {
       if (nt === "CreateProcess") nt = "CallProcess";
       
       var tbl = getTable(nt);
+      var isAuto = (typeof p.getAutoExec === "function") ? (String(p.getAutoExec()) === "true") : false;
+      var isSign = (typeof p.isProSign === "function") ? p.isProSign() : false;
+      var policy = (typeof p.getRoleAssignPolicy === "function") ? String(p.getRoleAssignPolicy() || "") : "";
+      
       res.nodes.push({
         id: pID, name: String(p.getName()),
         parentID: (typeof p.getParentID === "function") ? String(p.getParentID() || "ROOT") : "ROOT",
-        type: nt, table: tbl
+        type: nt, table: tbl,
+        auto_exec: isAuto,
+        pro_sign: isSign,
+        assign_policy: policy
       });
+      
       res.processes[pID] = {
         preAction:          (typeof p.getPreAction === "function")          ? String(p.getPreAction() || "")          : "",
         postAction:         (typeof p.getPostAction === "function")         ? String(p.getPostAction() || "")         : "",
         action:             (typeof p.getAction === "function")             ? String(p.getAction() || "")             : "",
         timeoutAction:      (typeof p.getTimeoutAction === "function")      ? String(p.getTimeoutAction() || "")      : "",
         dispatchAction:     (typeof p.getDispatchAction === "function")     ? String(p.getDispatchAction() || "")     : "",
-        endConditionScript: (typeof p.getEndConditionScript === "function") ? String(p.getEndConditionScript() || "") : ""
+        endConditionScript: (typeof p.getEndConditionScript === "function") ? String(p.getEndConditionScript() || "") : "",
+        is_auto: isAuto
       };
       // IAP specific actions
       if (tbl === "Iap_GenInf") {
@@ -206,18 +221,47 @@ export function buildAllInOneJS(prjQuery: string): string {
         parentID: (typeof a.getParentID === "function") ? String(a.getParentID() || PE.getID()) : String(PE.getID()),
         type: "Art", table: "Art_GenInf"
       });
-      var aData = { postJavaScript: (typeof a.getPostJavaScript === "function") ? String(a.getPostJavaScript() || "") : "", items: [], states: [] };
+      var aData = { 
+        postJavaScript: (typeof a.getPostJavaScript === "function") ? String(a.getPostJavaScript() || "") : "", 
+        items: [], 
+        states: [],
+        events: {} // 用于存储 Artifact 级别的事件 (如 openFormAction)
+      };
+      
+      // 提取 Artifact 级别的事件
+      var aProps = (typeof a.getProperties === "function") ? a.getProperties() : null;
+      if (aProps) {
+        var aXml = String(aProps.getProperty("flowScript") || "");
+        if (aXml.indexOf("<Method") !== -1) {
+          var esBlocks = aXml.split("<EventSet");
+          for (var k = 1; k < esBlocks.length; k++) {
+            var block = esBlocks[k].split("</EventSet>")[0];
+            var evMatch = block.match(/name="([^"]+)"/);
+            if (!evMatch) continue;
+            var evName = evMatch[1];
+            var mBlocks = block.split("<Method");
+            for (var m = 1; m < mBlocks.length; m++) {
+              var mBlock = mBlocks[m].split("</Method>")[0];
+              var mNameMatch = mBlock.match(/name="([^"]+)"/);
+              var mName = mNameMatch ? mNameMatch[1] : evName;
+              var contentIdx = mBlock.indexOf(">");
+              if (contentIdx !== -1) {
+                var content = mBlock.substring(contentIdx + 1);
+                try {
+                  var decoded = new java.lang.String(java.util.Base64.getMimeDecoder().decode(content), "UTF-8");
+                  var hookKey = (evName === "action" || evName === "dispatchAction") ? mName : evName;
+                  aData.events[hookKey] = String(decoded);
+                } catch(e) {}
+              }
+            }
+          }
+        }
+      }
       var itms = a.getArtFormItemList();
       for (var j = 0; j < itms.size(); j++) {
         var itm = itms.get(j);
         var props = itm.getProperties();
-        var evs = {};
-        var keys = props.propertyNames();
-        while (keys.hasMoreElements()) {
-          var k = keys.nextElement();
-          var kStr = String(k);
-          if (kStr.indexOf("on") === 0 && !/Order$/.test(kStr)) evs[kStr] = String(props.getProperty(k) || "");
-        }
+        
         var bounds = String(props.getProperty("bounds") || "0,0,0,0").split(",");
         var x = parseInt(bounds[0] || itm.getX() || "0");
         var y = parseInt(bounds[1] || itm.getY() || "0");
@@ -240,9 +284,52 @@ export function buildAllInOneJS(prjQuery: string): string {
           col: Number(props.getProperty("col") || 0),
           taborder: Number(props.getProperty("taborder") || -1),
           component: (typeof itm.getComponent === "function") ? String(itm.getComponent() || "") : String(props.getProperty("component") || ""),
-          events: evs,
-          flowScript: String(props.getProperty("flowScript") || "")
+          events: {},
+          libraryScript: String(props.getProperty("UTF-8action") || props.getProperty("action") || "")
         };
+
+        // 1. Property Hooks
+        var keys = props.propertyNames();
+        while (keys.hasMoreElements()) {
+          var k = String(keys.nextElement());
+          if (k.indexOf("on") === 0 && !/Order$/.test(k)) {
+            var val = String(props.getProperty(k) || "");
+            if (val.trim().length > 0) itemData.events[k] = val;
+          }
+        }
+        
+        // 2. Method Hooks (XML)
+        var xml = String(props.getProperty("flowScript") || "");
+        if (xml.indexOf("<Method") !== -1) {
+          var esBlocks = xml.split("<EventSet");
+          for (var k = 1; k < esBlocks.length; k++) {
+            var block = esBlocks[k].split("</EventSet>")[0];
+            var evMatch = block.match(/name="([^"]+)"/);
+            if (!evMatch) continue;
+            var evName = evMatch[1];
+            
+            var mBlocks = block.split("<Method");
+            for (var m = 1; m < mBlocks.length; m++) {
+              var mBlock = mBlocks[m].split("</Method>")[0];
+              var mNameMatch = mBlock.match(/name="([^"]+)"/);
+              var mName = mNameMatch ? mNameMatch[1] : evName;
+              
+              var contentIdx = mBlock.indexOf(">");
+              if (contentIdx !== -1) {
+                var content = mBlock.substring(contentIdx + 1);
+                try {
+                  var decoded = new java.lang.String(java.util.Base64.getMimeDecoder().decode(content), "UTF-8");
+                  // 修正：如果 Method 是 actionPerformed，直接用元件名（如 Button1.js）；否则用 元件名_方法名
+                  var hookKey = (evName === "action" || evName === "dispatchAction") ? 
+                    (mName === "actionPerformed" ? itemData.name : itemData.name + "_" + mName) : evName;
+                  itemData.events[hookKey] = String(decoded);
+                } catch(e) {}
+              }
+            }
+          }
+        }
+        
+        if (itemData.libraryScript) itemData.events["library"] = itemData.libraryScript;
 
         // Table Column Extraction
         if (realType.indexOf("Table") !== -1 || realType.indexOf("Grid") !== -1) {
@@ -266,7 +353,6 @@ export function buildAllInOneJS(prjQuery: string): string {
                 }
             }
         }
-
         aData.items.push(itemData);
       }
       res.forms[aID] = aData;
@@ -479,13 +565,27 @@ export function buildPushArtifactJS(p: PushArtifactParams): string {
         // PDE only renders Method tags whose hash attribute is non-zero.
         // Compute Java String.hashCode() of the raw script content so PDE
         // displays the Action in the designer without any special-casing.
-        var hashVal = new java.lang.String(task.content).hashCode();
-        
         var evName = task.hook;
         var mName = task.hook;
         if (task.hook === "action") {
            mName = "actionPerformed";
+        } else if (task.hook === "listSelection") {
+           mName = "valueChanged";
         }
+        
+        var knownHashes = {
+            "actionPerformed": -58531824,
+            "openFormAction": -525836778,
+            "openFormUIAction": -634281026,
+            "valueChanged": -2093122395,
+            "preAction": 2049586090,
+            "okAction": -529581678,
+            "postAction": 2062090458,
+            "closeFormAction": 383449406,
+            "editingStopped": -1331713028,
+            "editingCanceled": -1644781652
+        };
+        var hashVal = knownHashes[mName] || 0;
 
         // Check if EventSet exists
         var esKey = 'name="' + evName + '"';

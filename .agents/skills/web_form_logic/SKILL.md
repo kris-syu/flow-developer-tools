@@ -13,7 +13,8 @@ Client-side scripts execute within the WebAgenda (Tomcat) environment. They mana
 - **`Client`** (`pe.pase.ClientAPI`): Used for organizational lookups (users, roles, departments) from the client-side context.
 
 ## Safety Rules (CRITICAL)
-- **Naming Convention**: Field IDs in scripts MUST match those defined in `fields.yaml` (e.g., `txtAppNo`, `cboType`).
+- **Naming Convention**: Field IDs in scripts MUST match those defined in `fields.yaml` (e.g., `txtAppNo`, `cboType`). DO NOT use default IDs.
+- **Action Wrapper**: All form-level actions MUST be wrapped in `{ALL:\n ... \n}`. No spaces allowed between `{` and `ALL:`.
 - **Sync Reliability**: For `onLoad` scripts, the property `onLoadOrder="1"` is mandatory in the PDE definition to prevent design-time crashes.
 - **Cache Management**: Always trigger `clear_cache(target: "tomcat-form")` after pushing changes to see them in the browser.
 

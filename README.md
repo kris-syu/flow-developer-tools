@@ -54,7 +54,7 @@ AI 助手通过 **`agentflow-mcp`** MCP Server 操作一切，以下是核心工
 | MCP 工具 | 功能 |
 | :--- | :--- |
 | `push_to_pde` | ES6 代码双写入库（Babel降级 + Shadow存档） |
-| `pull_project` | **(NEW)** 物化专案脚手架（含脚本+元数据+ES6保护）|
+| `pull_project` | **(UPGRADED)** 物化专案脚手架（含脚本+高保真元数据+ES6保护）|
 | `export_project`| **(NEW)** 导出专案二进制 `.prj` 备份 |
 | `test_rhino_code` | 远程执行/调试 JS |
 | `sql_query` | 直接执行 SQL 查询 |

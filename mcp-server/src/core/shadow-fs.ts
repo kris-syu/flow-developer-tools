@@ -4,7 +4,15 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
-import type { UriParseResult } from "../resources/pde-resource.js";
+
+export interface UriParseResult {
+  project: string;
+  artifactType: string;
+  nodePath: string; // 层级路径，如 "Parent/Child"
+  nodeId?: string;
+  hook: string;
+}
+
 
 // ─── 类型定义 ─────────────────────────────────────────────────────────────────
 
@@ -60,26 +68,29 @@ export class ShadowFS {
    * - 其余 → rhino/ 子目录，文件名为 hook + ".js"
    */
   uriToLocalPath(t: UriParseResult): string {
+    const BROWSER_EVENTS = ['onchange', 'onclick', 'onfocus', 'onkeypress', 'onmouseout', 'onmouseover', 'onload', 'onunload', 'onunload'];
     let subfolder: string;
     let filename: string;
 
-    if (t.hook === "postJavaScript") {
-      subfolder = "browser";
-      filename = "Form_Shared.js";
-    } else if (t.hook.toLowerCase().startsWith("on")) {
-      subfolder = "browser";
-      filename = `${t.hook}.js`;
-    } else {
+    const lowHook = t.hook.toLowerCase();
+    const isBrowser = t.hook === "postJavaScript" || BROWSER_EVENTS.some(ev => lowHook.startsWith(ev));
+
+    if (t.artifactType === "流程關卡") {
       subfolder = "rhino";
       filename = `${t.hook}.js`;
+    } else {
+      // 表單 或 應用程式
+      subfolder = isBrowser ? "browser" : "rhino";
+      filename = (t.hook === "postJavaScript") ? "Form_Shared.js" : `${t.hook}.js`;
     }
 
-    return path.join(this.projectsRoot, t.project, t.artifactType, t.nodeName, subfolder, filename);
+    // nodePath 已经包含了父节点目录
+    return path.join(this.projectsRoot, t.project, t.artifactType, t.nodePath, subfolder, filename);
   }
 
   /** 返回 sync_log 中使用的 key */
   syncLogKey(t: UriParseResult): string {
-    return `${t.artifactType}/${t.nodeName}/${t.hook}`;
+    return `${t.artifactType}/${t.nodePath}/${t.hook}`;
   }
 
   // ── 文件读写 ─────────────────────────────────────────────────────────────────
@@ -150,7 +161,7 @@ export class ShadowFS {
   sourceMapPath(t: UriParseResult): string {
     return path.join(
       this.projectsRoot, t.project, ".mcp_metadata", "sourcemaps",
-      `${t.nodeSlug}_${t.hook}.js.map`
+      `${t.nodePath.replace(/\//g, "_")}_${t.hook}.js.map`
     );
   }
 
@@ -158,7 +169,7 @@ export class ShadowFS {
   async writeTestResult(t: UriParseResult, result: object): Promise<void> {
     const resPath = path.join(
       this.projectsRoot, t.project, ".mcp_metadata", "test_results",
-      `${t.nodeSlug}_${t.hook}.test.json`
+      `${t.nodePath.replace(/\//g, "_")}_${t.hook}.test.json`
     );
     await fs.mkdir(path.dirname(resPath), { recursive: true });
     await atomicWriteJson(resPath, result);

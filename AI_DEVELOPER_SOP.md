@@ -51,9 +51,19 @@
 
 1. **编辑**：修改 `./projects` 目录下对应的 `.js` 脚本，**可使用完整 ES6+ 语法**（`const`、箭头函数、模板字符串、解构等）。
 2. **合规性检查**：确保脚本符合以下规范：
-   - 使用 `dataMap.put()` 而非直接赋值
-   - `loadLibrary` 路径引用正确
-   - **不使用** `async/await`（Rhino 不支持，MCP 会拒绝推送）
+    - **Action 包裹规则**：
+        - 表单层 Action 必须使用 `{ALL: ...}` 包裹。
+        - 会签节点（Sign Node）脚本必须使用相位关键字（如 `{CSSIGN: ...}`）包裹。
+        - 普通任务节点（Process Node）**严禁**使用包裹标签，直接编写代码。
+    - **组件命名规范**: 
+        - 必须使用语义化命名（如 txtReason）。
+        - 标准事件 (`actionPerformed`) 推送后在本地映射为 `元件名.js` (如 `Button1.js`)。
+    - **环境隔离规则**:
+        - **Browser 层** (browser/): 严禁调用 Server/Form/Client API。
+        - **Rhino 层** (rhino/): 使用 `Database.once("AF40_MT")` 进行数据库操作。
+    - 使用 `dataMap.put()` 而非直接赋值
+    - `loadLibrary` 路径引用正确
+    - **不使用** `async/await`（Rhino 不支持，MCP 会拒绝推送）
 
 ---
 

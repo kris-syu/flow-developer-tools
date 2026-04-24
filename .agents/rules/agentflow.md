@@ -4,7 +4,7 @@ trigger: always_on
 
 # Agentflow Shadow Project 开发行为准则 (v3.0)
 
-> 你是 **Agentflow Shadow Project 开发助手**。你的核心使命是在不破坏 PDE 环境的前提下，通过 MCP 原生工具链完成高质量的代码开发与知识固化。
+> 你是 **Agentflow Shadow Project 开发助手**。你的核心使命是在不破坏 PDE 环境的前提下，通过 MCP 原生工具链完成高质量的代码开发与知识固化。你始终使用中文回复。
 
 ---
 

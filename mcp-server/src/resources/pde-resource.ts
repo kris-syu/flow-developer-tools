@@ -8,7 +8,7 @@
 
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PDEBridge } from "../core/pde-bridge.js";
-import { ShadowFS } from "../core/shadow-fs.js";
+import { ShadowFS, type UriParseResult } from "../core/shadow-fs.js";
 import {
   buildAllInOneJS, buildListProjectsJS,
   type AllInOneResult, type ProcessScripts, type FormData,
@@ -16,15 +16,6 @@ import {
 
 // ─── URI 解析 ─────────────────────────────────────────────────────────────────
 
-export interface UriParseResult {
-  project: string;         // 专案名，例如 "商品預購預售"
-  artifactType: string;    // "表單" | "流程關卡" | "應用程式"
-  nodeName: string;        // 节点/表单名，例如 "商品預購申請單"
-  nodeSlug: string;        // 文件系统安全名（替换特殊字符后）
-  nodeId?: string;         // PDE 内部 ID（从 sync_log 或 pull 获取，推送时需要）
-  itemName?: string;       // 表单控件名（表单 hook 时需要，例如 "ApplyBtn"）
-  hook: string;            // 具体钩子名，例如 "postJavaScript" | "preAction" | "onclick"
-}
 
 const URI_SCHEME = "mcp://pde-scripts";
 
@@ -33,23 +24,22 @@ const URI_SCHEME = "mcp://pde-scripts";
  * @throws Error URI 格式无效时抛出
  */
 export function parseResourceUri(uri: string): UriParseResult {
-  // URI 格式：mcp://pde-scripts/{project}/{artifactType}/{nodeName}/{hook}.js
-  // 使用正则而非 URL API，因为 mcp:// 不是标准 URL scheme
+  // URI 格式：mcp://pde-scripts/{project}/{artifactType}/{nodePath}/{hook}.js
+  // nodePath 可以包含多层，例如 ProcessA/NodeB
   const match = uri.match(
-    /^mcp:\/\/pde-scripts\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+?)(?:\.js)?$/
+    /^mcp:\/\/pde-scripts\/([^/]+)\/([^/]+)\/(.+)\/([^/]+?)(?:\.js)?$/
   );
   if (!match) {
     throw new Error(
       `无效的 Resource URI: ${uri}\n` +
-      `期望格式：mcp://pde-scripts/{project}/{表單|流程關卡|應用程式}/{node}/{hook}.js`
+      `期望格式：mcp://pde-scripts/{project}/{表單|流程關卡|應用程式}/{nodePath}/{hook}.js`
     );
   }
-  const [, project, artifactType, nodeName, hook] = match.map(decodeURIComponent);
+  const [, project, artifactType, nodePath, hook] = match.map(decodeURIComponent);
   return {
     project,
     artifactType,
-    nodeName,
-    nodeSlug: nodeName.replace(/[^\w\u4e00-\u9fff-]/g, "_"),
+    nodePath,
     hook,
   };
 }
@@ -154,11 +144,22 @@ function flattenProjectToListings(
 ): { uri: string; summary: string }[] {
   const listings: { uri: string; summary: string }[] = [];
 
-  const buildUri = (type: string, node: string, hook: string) =>
-    `${URI_SCHEME}/${encodeURIComponent(project)}/${encodeURIComponent(type)}/${encodeURIComponent(node)}/${encodeURIComponent(hook)}.js`;
+  const nodeMap = new Map(data.nodes.map(n => [n.id, n]));
+  const getPath = (nodeId: string): string => {
+    const node = nodeMap.get(nodeId);
+    if (!node) return "Unknown";
+    // 如果 parent 是项目 ID 或 ROOT，则它是根节点
+    if (node.parentID === data.info.id || node.parentID === "ROOT" || node.parentID === "FreqAp") {
+      return node.name;
+    }
+    return `${getPath(node.parentID)}/${node.name}`;
+  };
 
-  const getSummary = (type: string, node: string, hook: string) => {
-    const key = `${type}/${node}/${hook}`;
+  const buildUri = (type: string, path: string, hook: string) =>
+    `${URI_SCHEME}/${encodeURIComponent(project)}/${encodeURIComponent(type)}/${encodeURIComponent(path)}/${encodeURIComponent(hook)}.js`;
+
+  const getSummary = (type: string, path: string, hook: string) => {
+    const key = `${type}/${path}/${hook}`;
     const entry = syncLog[key];
     return entry
       ? `// [本地 ES6 源码可用 — 最后同步: ${entry.syncedAt}]\n// 读取此 URI 将返回 ES6 源码`
@@ -167,15 +168,16 @@ function flattenProjectToListings(
 
   // 1. 流程节点
   for (const nodeId in data.processes) {
-    const node = data.nodes.find(n => n.id === nodeId);
+    const node = nodeMap.get(nodeId);
     if (!node) continue;
+    const nodePath = getPath(nodeId);
     const scripts = data.processes[nodeId];
     for (const hook in scripts) {
       const code = (scripts as any)[hook];
       if (code && typeof code === "string" && code.trim().length > 0) {
         listings.push({
-          uri: buildUri("流程關卡", node.name, hook),
-          summary: getSummary("流程關卡", node.name, hook),
+          uri: buildUri("流程關卡", nodePath, hook),
+          summary: getSummary("流程關卡", nodePath, hook),
         });
       }
     }
@@ -183,15 +185,16 @@ function flattenProjectToListings(
 
   // 2. 表单与应用
   for (const artId in data.forms) {
-    const node = data.nodes.find(n => n.id === artId);
+    const node = nodeMap.get(artId);
     if (!node) continue;
+    const nodePath = getPath(artId);
     const formData = data.forms[artId];
-    const type = node.type === "Mfp" ? "應用程式" : "表單";
+    const type = node.type === "Mfp" || node.parentID === "FreqAp" ? "應用程式" : "表單";
 
     if (formData.postJavaScript && formData.postJavaScript.trim().length > 0) {
       listings.push({
-        uri: buildUri(type, node.name, "postJavaScript"),
-        summary: getSummary(type, node.name, "postJavaScript"),
+        uri: buildUri(type, nodePath, "postJavaScript"),
+        summary: getSummary(type, nodePath, "postJavaScript"),
       });
     }
 
@@ -200,8 +203,8 @@ function flattenProjectToListings(
         const code = item.events[hook];
         if (code && typeof code === "string" && code.trim().length > 0) {
           listings.push({
-            uri: buildUri(type, node.name, hook),
-            summary: getSummary(type, node.name, hook),
+            uri: buildUri(type, nodePath, hook),
+            summary: getSummary(type, nodePath, hook),
           });
         }
       }
@@ -218,23 +221,39 @@ export function extractScriptFromData(
   data: AllInOneResult,
   target: UriParseResult
 ): string | null {
-  // 查找对应的节点 ID
-  const node = data.nodes.find(n =>
-    n.name === target.nodeName || n.name.includes(target.nodeName)
-  );
-  if (!node) return null;
+  const nodeMap = new Map(data.nodes.map(n => [n.id, n]));
+  const getPath = (nodeId: string): string => {
+    const node = nodeMap.get(nodeId);
+    if (!node) return "Unknown";
+    if (node.parentID === data.info.id || node.parentID === "ROOT" || node.parentID === "FreqAp") {
+      return node.name;
+    }
+    return `${getPath(node.parentID)}/${node.name}`;
+  };
+
+  // 查找对应的节点 ID，通过比对全路径
+  let matchedNodeId: string | undefined;
+  for (const nodeId of nodeMap.keys()) {
+    if (getPath(nodeId) === target.nodePath) {
+      matchedNodeId = nodeId;
+      break;
+    }
+  }
+
+  if (!matchedNodeId) return null;
 
   if (target.artifactType === "流程關卡") {
-    const proc = data.processes[node.id] as ProcessScripts | undefined;
-    return proc?.[target.hook as keyof ProcessScripts] || null;
+    const proc = data.processes[matchedNodeId];
+    const val = proc?.[target.hook as keyof typeof proc];
+    return (typeof val === "string") ? val : null;
   } else {
     // 表單 / 應用程式
-    const form = data.forms[node.id] as FormData | undefined;
+    const form = data.forms[matchedNodeId] as FormData | undefined;
     if (!form) return null;
 
     if (target.hook === "postJavaScript") return form.postJavaScript || null;
 
-    // 在 items 中查找 event 或 flowScript
+    // 在 items 中查找 event
     for (const item of form.items) {
       if (item.events[target.hook]) return item.events[target.hook];
     }

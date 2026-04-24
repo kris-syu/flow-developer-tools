@@ -13,6 +13,11 @@
 
 ---
 
+- [x] **v31.0 PDE Script Hash Sync Breakthrough** *(2026-04-24)*
+    - 攻克 PDE Action Editor 脚本不可见难题：发现 `ItemScriptImporter` 强依赖 Java `hashCode()` 校验
+    - 实现静态 Hash 映射表：`actionPerformed` (-58531824), `openFormAction` (-525836778)
+    - 升级 `push_to_pde` 工具链：强制注入经过验证的 Method Hash
+
 ## 🔮 近期计划 (Next Steps)
 
 - [ ] **表单 Schema 深化**：`mcp://pde-forms` 支持 `fcomponent.*` 全类名映射，覆盖更复杂的 UI 控件（日期选择、附件上传、多选等）。
@@ -63,6 +68,7 @@
 
 ## 📝 开发日志 (Development Log)
 
+- *2026-04-24*: **PDE Hash Sync Breakthrough**。彻底解决 PDE 脚本“入庫可见但 UI 不可见”的幽灵 Bug。通过对 `ItemScriptImporter.setupCurrentMethod` 的逆向分析，确认了 XML `hash` 属性与 JVM 反射 `hashCode` 的硬校验逻辑，并将其固化为 MCP 静态模板。
 - *2026-04-21*: **MCP Native v30.0**。完成所有文档的 MCP-First 改写。Spy 双端贯通，Tomcat 古早 Rhino 版本全系兼容性问题全部攻克。
 - *2026-04-20*: **Spy 微内核大战**。先后攻克 `VERSION_ES6`（不支持）、`initStandardObjects` 签名突变（动态反射发现）、`Undefined.instance`（换用 `Context.getUndefinedValue()`）、`javaToJS` 签名断代（反射降级）四大 Rhino 兼容性天堑。
 - *2026-04-20*: **MCP Server 上线**。完成 M1~M4 全工具验证，Babel 降级管道、Source Map 反溯正常运行。
