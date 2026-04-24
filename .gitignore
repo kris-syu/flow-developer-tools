@@ -33,12 +33,15 @@ Thumbs.db
 logs/
 tmp/
 *.log
+*.pid
+mcp-server/*.txt
 debug_scripts.json
 pages_extract/
 research/
-project_notes/
 artifacts/
-brain/ # Antigravity 运行脑图（包含历史记录，不建议入库）
+brain/
+scratch/
+**/scratch/
 
 # Agentflow Data
 projects/.DS_Store
