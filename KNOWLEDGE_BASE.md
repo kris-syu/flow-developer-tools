@@ -14,6 +14,8 @@
 | **PDE** | Process Definition Environment | 流程定义客户端（Java/Swing 内部界面）。是建立流程图、配置栏位、定义 Action 代码的源头。只能手动操作，不可自动化回写表单结构。 |
 | **PASE** | Process Automation Server Engine | 流程自动化服务器核心（后端）。修改数据库内容后，必须执行 `clearcache` 通知，否则 Rhino 引擎仍使用缓存旧逻辑。 |
 | **WebAgenda / Tomcat** | — | 客户端使用的前端用户接取平台（审批中心）。 |
+| **Rhino 环境** | Server-side | 运行在 Tomcat/Server。拥有 PASE API（`Form`, `Server`, `Database`）。 |
+| **Browser 环境** | Client-side | 运行在用户浏览器。使用 `DynamicForm` 对象访问数据，无 `Form` 对象。 |
 
 ---
 
@@ -22,6 +24,16 @@
 Agentflow 是重度依赖数据库储存图形界面定义和业务脚本的图形化节点流程引擎。所有关系通过 `ParentID` 与 `PrjID`/`ProID` 建立嵌套树状依赖结构。
 
 ### 2.1 核心表名与术语对照
+
+> [!IMPORTANT]
+> **多数据库架构规则**：
+> - **Agentflow40**: 系统级主数据库，存储所有 PDE 定义和 PASE 运行时数据。
+> - **AF40_MT**: 业务支撑数据库。原则上所有“业务相关支撑表”均需建立在此库中（除非有特殊性能需求）。
+> - 两者共享物理连接，通过全路径引用实现跨库操作。
+
+> [!TIP]
+> **短期资料库 (SessionConnection)**：
+> 在 Rhino 脚本中使用 `pe.pase.SessionConnection` 时，由于连接已预先绑定目标数据库，**无需**使用全路径前缀。短期资料库的配置可在 `AF_DBServer` 表中查询，或在 PDE 的“设定 > DB 服务伺服器”中进行管理。
 
 | 数据表 | 俗称 | 职责 |
 | :--- | :--- | :--- |
@@ -70,7 +82,71 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 ---
 
-## 4. 生命周期挂载点 (Action 钩子)
+---
+
+## 4. 运行环境与 Action 类型 (Rhino vs Browser)
+
+> [!IMPORTANT]
+> **绝对准则**：数据库操作必须在 **Rhino 环境** 完成。**Browser 环境** 仅用于 UI 呈现。
+
+### 4.1 环境特性对比
+
+| 维度 | Rhino 环境 | Browser 环境 |
+| :--- | :--- | :--- |
+| **宿主** | Tomcat / PASE Server | 用户浏览器 (Chrome/Edge/...) |
+| **可用对象** | `Form`, `Server`, `Database`, `SessionConnection`, `java.*` | `DynamicForm`, `window`, `document`, `jQuery` |
+| **典型钩子** | `openFormAction`, `ActionPerform` (Rhino) | `onLoad`, `onclick`, `onchange` (Browser) |
+| **数据能力** | **读写数据库** | **UI 交互与临时数据修改** |
+
+### 4.2 数据交互模型
+1. **加载过程**：
+   - 用户打开表单 -> 触发 `openFormAction` (Rhino) -> 通过 `Form.setAppValue` 预设值 -> 服务器下发 HTML。
+   - 浏览器接收 HTML -> 渲染 UI -> 触发 `onLoad` (Browser)。
+2. **提交过程**：
+   - 用户点击按钮 -> 触发 `onclick` (Browser) -> 发起提交请求 -> 服务器触发按钮的 `ActionPerform` (Rhino) -> 通过 `Form.getAppValue` 获取数据并执行数据库持久化。
+
+---
+
+## 5. 流程节点执行规范 (Process Execution Model)
+
+### 5.1 自动执行节点 (Auto-Execution)
+- **判定条件**: `Pro_GenInf.AutoExec = 'true'`。
+- **本地映射**: 脚本始终命名为 `autoAction.js`。
+- **核心逻辑**: 节点送达后自动触发 `autoAction.js` 并立即送出，**无表单停留阶段**。
+- **开发要求**: **必须**在脚本内显式确定下一关路径 (SubmitPath)，否则会导致流程中断或送出失败。
+
+### 5.2 签核节点类型 (Sign-off Nodes)
+- **一般签核**: `Pro_GenInf.ProSign = 'true'`。用户可见签核意见栏和路径选择，但非会签模式。
+- **常规节点**: `ProSign = 'false'`。用户只能直接送出，无意见栏。
+- **派送策略**: 支持 `Random` (任一人) 和 `Queue` (伫列) 模式。
+
+## 6. 脚本命名与环境规范 (Naming & Environment)
+
+### 6.1 脚本命名契约
+- **应用按钮 (Artifact Items)**: 
+  - 标准事件 (`actionPerformed`) 命名为 `元件名.js` (如 `Button1.js`)。
+  - 特殊事件命名为 `元件名_方法名.js`。
+- **流程动作 (Process Actions)**: 
+  - `action` 钩子统一命名为 `autoAction.js`。
+
+### 6.2 严苛的环境隔离
+- **Browser 层**: 位于 `browser/` 目录下的脚本（如 `onLoad`, `onClick`）由浏览器引擎执行。
+- **禁忌**: **严禁**在此类脚本中调用 `ServerAPI`, `ClientAPI`, `FormAPI` 或 `Database`。系统未向浏览器端暴露这些接口，强行调用会导致运行时崩溃。
+
+## 7. 同步坑点与技术解决方案 (Technical Gotchas)
+
+### 7.1 乱码修复 (Character Encoding)
+- **现象**: PDE XML 属性中的 `flowScript` 是 Base64 编码，解码后可能出现乱码。
+- **方案**: 必须使用 `java.util.Base64.getMimeDecoder()` 处理，并以 `UTF-8` 构造 Java 字符串。
+
+### 7.2 PDE 单行代码问题
+- **现象**: 某些存量流程脚本拉取后呈单行排列且包含 `\"` 转义符。
+- **原因**: 历史工具链双重转义导致。
+- **方案**: 拉取逻辑已加入自动解转义 (Unescape)，但由于原始数据缺失换行符，建议手动格式化后重新 `push_to_pde` 进行物理固化。
+
+---
+
+## 8. 生命周期挂载点 (Action 钩子)
 
 | Action 字段 | 触发时机 | 节点类型 |
 | :--- | :--- | :--- |
@@ -82,6 +158,12 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 | `EndAction` | IAP/MFP 类节点结束时 | IAP/MFP |
 | `EndConditionScript` | 判断是否满足结束条件 | PRO/CP |
 | `GroupSign*` | 批次签核专用钩子，通常值为 `false`（禁用），无需生成本地文件 | SGN/IAP |
+| `StartAction` | 智慧签核（IAP）或动态加会签（AddAS）启动时 | IAP / AddAS |
+| `EndAction` | 智慧签核（IAP）或动态加会签（AddAS）结束时 | IAP / AddAS |
+
+**节点执行顺序规约**：
+- **一般任务节点**：`PreAction` → `DispatchAction` → (用户操作表单) → `PostAction`
+- **智慧签核 (IAP) / 动态加会签 (AddAS)**：`StartAction` → `PreAction` → `DispatchAction` → (用户操作表单) → `PostAction` → `EndAction`
 
 ---
 
@@ -93,12 +175,15 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 | Property Key | 含义 | 说明 |
 | :--- | :--- | :--- |
-| `[dbtype=...]` | 数据存储类型 | Base64 编码。解码后为 `varchar`、`nvarchar`、`boolean` 等。 |
-| `[dbsize=...]` | 数据最大长度 | Base64 编码。解码后为数字字符串，如 `50`。 |
+| `[bounds=...]` | 坐标与尺寸 | 明文。格式为 `x,y,width,height`。 |
+| `[dbtype=...]` | 数据存储类型 | 明文。如 `varchar`、`nvarchar`、`boolean` 等。 |
+| `[dbsize=...]` | 数据最大长度 | 明文。如 `50`、`30`。 |
+| `[taborder=...]` | Tab 键顺序 | 明文数字，如 `1`。 |
 | `[flowScript=...]` | 关联的 Rhino 脚本 | Base64 编码的 XML，内部含 `<Method>` 条目，Method 内容再次 Base64 编码。 |
-| `[UTF-8column=UTF-8...]` | 子表格列定义 | Base64 编码。解码后为分号 `;` 分隔的列描述（ITEMX,中文名,...,类型,...）。 |
-| `[onLoad=...]` | 表单加载时的 HTML/JS | 明文或 Base64。含 `&lsb;` 和 `&rsb;` 转义（对应 `[` `]`）。 |
-| `[postJavaScript=...]` | 表单加载后注入的 JS | 同上，可含 Bootstrap 引入等。 |
+| `[UTF-8column=...]` | 子表格列定义 | 包含列 ID、名称、类型、宽度等，以分号 `;` 分隔。 |
+| `[columnDB=...]` | 子表格列存储类型 | 与 `UTF-8column` 对应，记录每列的数据库存储类型（如 `nvarchar,255`）。 |
+| `[onLoad=...]` | 表单加载时的 HTML/JS | 明文或 Base64。含 `&lsb;` 和 `&rsb;` 转义。 |
+| `[postJavaScript=...]` | 表单加载后注入的 JS | 同上。 |
 | `[onUnload=...]` | 表单卸载时的 JS | 同上。 |
 
 ### 4.2 转义规则
@@ -114,7 +199,36 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 | :--- | :--- |
 | `Javabeans` | 普通表单控件（文本框、下拉框等），通过 `dbtype`/`dbsize` 确定存储类型 |
 | `Tablebeans` | 子表格，列定义藏在 `[UTF-8column=UTF-8...]` 中 |
-| `OtherComponent` | 非数据绑定型组件（如 DatePicker、附件控件等） |
+
+### 6.2 组件属性修改安全协议 (Safety-First Protocol)
+
+在通过 MCP 修改元件属性（`update_component_property`）时，必须遵循以下安全等级划分：
+
+| 等级 | 示例属性 | 行为准则 |
+| :--- | :--- | :--- |
+| **[SAFE]** | `text`, `bounds`, `visible`, `limitFileCount` | **明确安全**。Agent 可根据需求直接执行原子更新。 |
+| **[FORBIDDEN]** | `onLoad`, `postJavaScript`, `flowScript` | **禁止使用属性工具**。这些属性已虚拟化为本地文件。必须通过编辑脚本并执行 `push_to_pde` 同步，否则会导致代码冲突。 |
+| **[RISK]** | `dbtype`, `dbsize`, `id`, `parent` | **高风险 (锁定)**。禁止通过工具修改。必须由人类在 PDE GUI 中手动调整。 |
+
+### 6.3 进阶元件 (Advanced Components) 属性手册
+
+对于特化元件，应优先探测并修改以下关键属性：
+
+*   **FAttachedFile (附件)**:
+    *   `limitFileCount`: 允许上传的最大文件数 (String 数字)。
+    *   `limitFileSize`: 单个文件大小限制 (KB)。
+    *   `attachedFileTypeList`: 允许的后缀名 JSON (如 `{"attachedFileType":".pdf,.jpg"}`)。
+*   **FCalendar (日历)**:
+    *   `dateFormat`: 日期格式 (如 `yyyy/MM/dd`)。
+    *   `showTime`: 是否显示时间 (`true/false`)。
+*   **FBarcode / FQRCode**:
+    *   `barcodeType`: 编码协议。
+*   **HTMLQuery (HTML 查询)**:
+    *   `queryID`: 关联的查询 ID。
+    *   `sql`: 直接执行的 SQL 语句（如果适用）。
+
+| OtherComponent | 非数据绑定型组件（如 DatePicker、附件控件等） |
+| :--- | :--- |
 | `FScriptLibrary` | 表单级函式库。Property 的 `[UTF-8action=UTF-8...]` 字段储存代码（Base64）。通过 `#include Name;` 在同一表单的 Rhino 脚本中引用（如 `#include FormCommon;`）。**仅在当前表单范围内生效**，区别于全局的 `AF_ScriptLibrary`。 |
 
 ### 4.4 默认组件名称过滤规则
@@ -135,6 +249,8 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
     - **ES6 优先保护**：`pull_project` 检测到本地文件已被 MCP 托管（在 `sync_log.json` 中）且内容同步时，**跳过**拉取。保留本地 ES6 源码作为单一真源。
     - **自动覆盖**：对于本地未托管的文件（即不在 `sync_log.json` 中），`pull_project` 会直接覆盖为 PDE 版本（产出为 ES3），将其纳入生命周期。
     - **元数据重建**：`pull_project` 强制重写 `meta.yaml`, `topology.yaml`, `fields.yaml` 等元数据文件，确保本地语义环境最新。
+    - **入口/出口追踪**：`pull_project` 会自动识别流程的 `entry_node_id` 与 `exit_node_ids` 并写入 `meta.yaml`。
+    - **语义化状态**：拓扑中的 START 链接会自动解析为 `trigger_state: Initialization`，更符合业务直觉。
 
 ### 5.2 本地目录结构 (Mapping Strategy)
 
@@ -159,9 +275,9 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 | 文件 | 来源 | 用途 |
 | :--- | :--- | :--- |
-| `fields.yaml` | `ART*_Form` Property 解析 | 表单组件及存储类型速查，供 AI 写代码参考 |
-| `states.yaml` | `Art_State` 表 | 表单可能的所有流转状态枚举 |
-| `topology.yaml` | `Pro_Lnk` + `Con_Term` + `Art_State` | 节点进出连线及触发状态，用于理解流程拓扑 |
+| `fields.yaml` | `ART*_Form` 深度解析 | 包含 ID, Name, Text, Type, Bounds, TabOrder。对于 Table 组件，还包含嵌套的 `columns` 定义。 |
+| `states.yaml` | `Art_State` 表 | 表单可能的所有流转状态枚举。 |
+| `topology.yaml` | `Pro_Lnk` + `Con_Term` | 节点进出连线、触发状态（如 Initialization）及 COJ 关联。 |
 
 ---
 
@@ -184,6 +300,77 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 3. **分号与解析要求**：
    - 引擎对分号补全支持较弱，建议语句结尾务必加上分号。
    - 避免在属性名或代码关键位置使用多层嵌套路径，防止 PDE 的 `StringTokenizer` 拆分异常。
+
+### 6.2 PDE 脚本同步与 Hash 映射 (HashCode Synchronization)
+
+> [!IMPORTANT]
+> **PDE Action Editor 渲染原理**：
+> PDE 的 `ItemScriptImporter` 在解析表单 `flowScript` XML 时，会严格校验 `<Method>` 标签的 `hash` 属性。如果该 Hash 值与 Java 反射获取的 Listener 方法 `hashCode()` 不一致，脚本在 PDE 界面中将**完全不可见**（即使数据库中有值）。
+
+为了确保 MCP 推送的代码在 PDE 中可编辑，必须在 `mcp-server` 的模板层强制指定正确的 Hash 值：
+
+| 事件类型 (Event Set) | Java Listener 方法 | 静态 Hash 值 | 适用范围 |
+| :--- | :--- | :--- | :--- |
+| **action** (按钮点击) | `actionPerformed` | `-58531824` | 按钮、菜单项、输入框等所有拥有 HTML onclick event 的元件 |
+| **listSelection** | `valueChanged` | `-2093122395` | 列表、下拉框 |
+| **preAction** | `preAction` | `2049586090` | 表单层 |
+| **openFormAction** | `openFormAction` | `-525836778` | 表单层 |
+| **openFormUIAction** | `openFormUIAction` | `-634281026` | 表单层 |
+| **okAction** | `okAction` | `-529581678` | 表单层 |
+| **postAction** | `postAction` | `2062090458` | 表单层 |
+| **closeFormAction** | `closeFormAction` | `383449406` | 表单层 |
+| **editingStopped** | `editingStopped` | `-1331713028` | 子表格 |
+| **editingCanceled** | `editingCanceled` | `-1644781652` | 子表格 |
+
+**开发准则**：
+- 严禁在 XML 中将 `hash` 设为 `0` 或随机值。
+- 新增事件类型时，必须先探测 Java 对应 Listener 方法的 `hashCode()` 并同步至 `pde-templates.ts`。
+
+### 6.3 脚本结构规约 (Script Structure & Phase Control)
+
+为了保证逻辑的可维护性与环境兼容性，所有在 Tomcat/PASE 端执行的脚本必须遵循以下包裹规则：
+
+#### 6.3.1 表单层 Action 包裹
+所有的表单层 Action（包括 `preAction`, `openFormAction`, `openFormUIAction`, `okAction`, `closeFormAction`, `postAction`）必须包裹在状态块中。通常推荐使用 `ALL` 以保持逻辑灵活性：
+
+```javascript
+{ALL:
+    // 业务代码
+    // 使用 Form.getAppValue("FieldName") 获取数据
+}
+```
+> [!NOTE]
+> `{` 与 `ALL:` 之间严禁有空格或换行。虽然 `ALL` 可以替换为具体的表单状态名，但实际开发中推荐始终使用 `ALL` 并在代码内部逻辑判断，这样在流程状态变动时更具弹性。
+
+#### 6.3.2 会签 (Sign) 节点 Action 包裹
+会签类节点的脚本必须使用相位关键字进行包裹。常用相位定义如下：
+
+| 相位关键字 | 阶段说明 | 详细职责 |
+| :--- | :--- | :--- |
+| **CSANNEX** | 人员指派阶段 | 该关卡启动后创建的第一个任务。在此阶段的 `PostAction` 中才能获取最终签核名单。 |
+| **CSAUDIT** | 意见征询阶段 | 并行“会办”模式下的意见填写过程。 |
+| **CSSIGN** | 签核执行阶段 | 并行“会签”模式下的签核过程。 |
+| **CSREVIEW** | 结果复核阶段 | 所有签核者完成后创建的最后一个任务。用于复核意见并决定流程最终走向（如通过或退回）。 |
+| **ALL** | 所有相位 | 同时应用于上述所有阶段。 |
+
+> [!WARNING]
+> 在会签节点中，应**谨慎使用 `ALL`**。因为不同阶段的任务（Task）存在信息差，执行时机不同，盲目使用 `ALL` 可能导致逻辑在不恰当的相位重复触发。
+
+#### 6.3.3 普通任务节点 (Process)
+普通类型的任务节点（Pro_GenInf）**严禁使用任何相位或状态包裹标签**。代码应直接编写在脚本域中：
+
+```javascript
+// 直接编写逻辑
+var memberId = MyTask.getMemberID();
+Server.addExeLog("任务已执行");
+```
+
+#### 6.3.4 组件命名规范
+在开始表单开发（拖拽元件）前，必须对所有**需要保存到数据库**的元件（Fields/栏位）进行语义化命名。
+- 禁止使用默认名称（如 `TextField1`, `ComboBox2`）。
+- 命名应反映业务含义（如 `btnSave`, `txtReason`, `selDept`）。
+- 组件名称是脚本访问数据的唯一凭据（`Form.getAppValue("ComponentName")`）。
+
 
 ---
 
@@ -249,7 +436,8 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 ### 10.1 文件權限與可寫性
 - **唯讀文件 (Read Only)**：`fields.yaml`、`states.yaml`、`topology.yaml`、`meta.yaml`。
     - 這些文件是由 MCP 同步引擎生成的元數據鏡像，修改它們**不會**同步回數據庫。
-    - 結構性變更（如增加欄位、修改流程線）必須在 **PDE (GUI)** 中手動完成，然後再重新拉取資源。
+    - **禁止修改座標/列定義**：即便 `fields.yaml` 中包含 `bounds` 和 `columns`，這些僅用於 AI 開發參考。
+    - 結構性變更（如增加欄位、修改流程線、調整位置）必須在 **PDE (GUI)** 中手動完成，然後再重新拉取資源。
 - **可寫文件 (Read/Write)**：所有的 `.js` 腳本文件。
 
 ### 10.2 腳本引擎限制 (Rhino ES5)
@@ -287,4 +475,4 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
  
  ---
  
- *本文档最后更新于 2026-04-21。*
+ *本文档最后更新于 2026-04-25。*
