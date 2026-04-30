@@ -125,16 +125,29 @@ export async function transpileForRhino(
 ): Promise<TranspileResult> {
   const sourceUri = options.sourceUri ?? "agentflow-script.js";
 
-  // 前置检查：检测 async/await（Babel 无法安全降级到 Rhino）
-  if (/\basync\s+function\b|\basync\s*\(|\bawait\b/.test(sourceCode)) {
+  // 1. 前置处理：保护 Rhino 专有的 #include 指令
+  // Babel 会将 # 视为私有属性而报错，我们需要暂时将其隐藏
+  const includeLines: string[] = [];
+  const placeholderPrefix = "// __RHINO_INCLUDE_PLACEHOLDER_";
+  
+  const processedCode = sourceCode.split("\n").map((line, idx) => {
+    if (line.trim().startsWith("#include")) {
+      includeLines.push(line);
+      return `${placeholderPrefix}${includeLines.length - 1}__`;
+    }
+    return line;
+  }).join("\n");
+
+  // 2. 前置检查：检测 async/await
+  if (/\basync\s+function\b|\basync\s*\(|\bawait\b/.test(processedCode)) {
     throw new BabelUnsupportedSyntaxError(
       "async/await",
       "Rhino 1.7 不支持 async/await，Babel 降级产物（generator）同样不被支持。" +
-      "请将异步逻辑改写为同步调用或回调函数。"
+      "请将异步邏輯改寫為同步調用或回調函數。"
     );
   }
 
-  const result = await babel.transformAsync(sourceCode, {
+  const result = await babel.transformAsync(processedCode, {
     filename: sourceUri,
     sourceMaps: !!options.sourceMap,
     configFile: false,
@@ -156,8 +169,14 @@ export async function transpileForRhino(
     throw new Error("Babel transform returned empty result for input: " + sourceCode.slice(0, 100));
   }
 
+  // 3. 后置处理：还原 #include 指令
+  let finalCode = result.code;
+  includeLines.forEach((originalLine, idx) => {
+    finalCode = finalCode.replace(`${placeholderPrefix}${idx}__`, originalLine);
+  });
+
   return {
-    transpiledCode: result.code,
+    transpiledCode: finalCode,
     sourceMap: options.sourceMap ? (result.map ?? null) : null,
     transformSummary: buildTransformSummary(sourceCode, result.code),
   };

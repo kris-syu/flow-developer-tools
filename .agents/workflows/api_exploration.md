@@ -12,12 +12,14 @@ description: 引导 AI 探究和校验 Agentflow PASE/WFCI API，利用文档引
 ## 执行步骤
 
 ### 1. 关键词搜索 (Search)
-**工具**: `search_pase_docs` 或 `search_wfci_docs`
+**工具**: `search_docs`
+- 指定 `ns` (命名空间: pase 或 wfci)。
 - 输入模糊类名或方法名。
 - **目标**: 获取准确的类全名 (FQCN) 或方法所属类。
 
 ### 2. 类/方法详情验证 (Inspect)
-**资源**: `mcp://docs/{namespace}/class/{className}`
+**工具**: `inspect_doc`
+- 使用准确的类名和 `ns` 获取详细文档。
 - 查阅完整的方法列表及其注释。
 - **重点关注**:
     - 参数类型是否为 `String`, `int` 或 `Map`。
@@ -25,7 +27,7 @@ description: 引导 AI 探究和校验 Agentflow PASE/WFCI API，利用文档引
     - 是否有更现代/更安全的替代方法。
 
 ### 3. 代码片段测试 (Test)
-**工具**: `test_rhino_code`
+**工具**: `execute_pase_script`
 - 编写一个微型测试脚本，直接调用该 API。
 - 确认在真实 Rhino 环境下不会抛出 `NoSuchMethodError` 或 `TypeError`。
 
@@ -35,4 +37,4 @@ description: 引导 AI 探究和校验 Agentflow PASE/WFCI API，利用文档引
 
 ---
 > [!TIP]
-> **AI 行为准则**: 永远不要假设 `dataMap.get("key")` 返回的一定是字符串，先查文档，再用 `test_rhino_code` 打印 `typeof`。
+> **AI 行为准则**: 永远不要假设 `dataMap.get("key")` 返回的一定是字符串，先查文档，再用 `execute_pase_script` 打印 `typeof`。

@@ -15,13 +15,13 @@ description: 快速理解新专案的业务拓扑、表单结构和逻辑入口�
 - 确认该专案在当前环境中确实存在，并获取准确的 `prjID`。
 
 ### 2. 拓扑与元数据提取
-**资源**: `mcp://pde-context/{prjID}`
+**工具**: `inspect_artifact` (type: Application)
 - 获取专案的基本信息。
-- **资源**: `mcp://pde-flows/{prjID}`
-- 生成 Mermaid 流程图，通过可视化识别核心业务节点。
+- **工具**: `pull_project`
+- 同步专案结构，生成 Mermaid 流程图，通过可视化识别核心业务节点。
 
 ### 3. 表单结构映射
-**资源**: `mcp://pde-forms/{prjID}/{formName}`
+**工具**: `inspect_artifact` (type: Form)
 - 获取表单的组件列表和数据长度限制。
 - **重点**: 识别哪些字段是必填的，哪些是 Tablebeans。
 
@@ -33,4 +33,4 @@ description: 快速理解新专案的业务拓扑、表单结构和逻辑入口�
 
 ---
 > [!TIP]
-> **AI 行为准则**: 在开始改 Bug 前，先用 `mcp://pde-flows` 确定该节点是否有多个入口，防止改动影响其他业务路径。
+> **AI 行为准则**: 在开始改 Bug 前，先通过 `pull_project` 确认 `topology.yaml` 中的节点流转，确定该节点是否有多个入口，防止改动影响其他业务路径。

@@ -253,6 +253,7 @@ export function buildAllInOneJS(prjQuery: string): string {
           }
         }
       }
+      var GHOST_ITEMS = {"FormLayerPane": true, "Form": true, "FormPanel": true};
       var itms = a.getArtFormItemList();
       for (var j = 0; j < itms.size(); j++) {
         var itm = itms.get(j);
@@ -269,9 +270,11 @@ export function buildAllInOneJS(prjQuery: string): string {
         var realType = String(props.getProperty("type") || String(itm.getClass().getSimpleName()).replace("My", ""));
         if (realType.indexOf("fcomponent.") === 0) realType = realType.substring(11);
 
+        var itemName = String(itm.getName());
+        if (GHOST_ITEMS[itemName]) continue;
         var itemData = {
           id: String(itm.getID()), 
-          name: String(itm.getName()),
+          name: itemName,
           text: text,
           type: realType,
           db_info: dbType + (dbSize ? "(" + dbSize + ")" : ""),
@@ -284,17 +287,20 @@ export function buildAllInOneJS(prjQuery: string): string {
           libraryScript: String(props.getProperty("UTF-8action") || props.getProperty("action") || "")
         };
 
-        // 1. Property Hooks
+        // 1. Property Hooks (browser on* events): 命名规范 组件名$事件名
         var keys = props.propertyNames();
         while (keys.hasMoreElements()) {
           var k = String(keys.nextElement());
           if (k.indexOf("on") === 0 && !/Order$/.test(k)) {
             var val = String(props.getProperty(k) || "");
-            if (val.trim().length > 0) itemData.events[k] = val;
+            if (val.trim().length > 0) {
+              // browser 端 on* 事件使用 组件名$事件名 格式
+              itemData.events[itemData.name + "$" + k] = val;
+            }
           }
         }
         
-        // 2. Method Hooks (XML)
+        // 2. Method Hooks (XML) - Rhino 端事件: actionPerformed→组件名, 其他→组件名_方法名
         var xml = String(props.getProperty("flowScript") || "");
         if (xml.indexOf("<Method") !== -1) {
           var esBlocks = xml.split("<EventSet");
@@ -315,9 +321,14 @@ export function buildAllInOneJS(prjQuery: string): string {
                 var content = mBlock.substring(contentIdx + 1);
                 try {
                   var decoded = new java.lang.String(java.util.Base64.getMimeDecoder().decode(content), "UTF-8");
-                  // 修正：如果 Method 是 actionPerformed，直接用元件名（如 Button1.js）；否则用 元件名_方法名
-                  var hookKey = (evName === "action" || evName === "dispatchAction") ? 
-                    (mName === "actionPerformed" ? itemData.name : itemData.name + "_" + mName) : evName;
+                  var hookKey;
+                  if (evName === "action" || evName === "dispatchAction") {
+                    // Rhino 端按钮事件：actionPerformed → 组件名；其他方法 → 组件名_方法名
+                    hookKey = (mName === "actionPerformed") ? itemData.name : (itemData.name + "_" + mName);
+                  } else {
+                    // 表单层事件 (listSelection, editingStopped 等) → 组件名_事件名
+                    hookKey = itemData.name + "_" + evName;
+                  }
                   itemData.events[hookKey] = String(decoded);
                 } catch(e) {}
               }
@@ -325,7 +336,7 @@ export function buildAllInOneJS(prjQuery: string): string {
           }
         }
         
-        if (itemData.libraryScript) itemData.events["library"] = itemData.libraryScript;
+        if (itemData.libraryScript) itemData.events[itemData.name + "_library"] = itemData.libraryScript;
 
         // Table Column Extraction
         if (realType.indexOf("Table") !== -1 || realType.indexOf("Grid") !== -1) {

@@ -52,7 +52,7 @@ const config = {
   projectsRoot:  process.env.PROJECTS_ROOT    ?? "/Users/kristian/Developer/workspace/projects",
   webAgendaBase: process.env.WEB_AGENDA_BASE  ?? "http://localhost:8080/WebAgenda",
   timeoutMs:     parseInt(process.env.PDE_TIMEOUT_MS ?? "30000"),
-  paseDocRoot:   process.env.PDE_DOC_ROOT    ?? "/Users/kristian/Developer/pde/help/API",
+  paseDocRoot:   process.env.PDE_DOC_ROOT    ?? "/Users/kristian/Developer/workspace/doc/PASE",
   wfciDocRoot:   process.env.WFCI_DOC_ROOT    ?? "/Users/kristian/Developer/workspace/doc/WFCI",
   mcpConfigPath: process.env.MCP_CONFIG_PATH  ?? "/Users/kristian/.gemini/antigravity/mcp_config.json",
 };
@@ -80,7 +80,6 @@ const bridge = new PDEBridge({
 });
 
 const shadow = new ShadowFS(config.projectsRoot);
-
 const paseParser = new DocParser(config.paseDocRoot);
 const wfciParser = new DocParser(config.wfciDocRoot);
 
@@ -96,7 +95,7 @@ registerContextResources(server, bridge, shadow); // mcp://pde-context/{project}
 
 server.resource(
   "docs-class",
-  new ResourceTemplate("docs/{ns}/class/{className}", { list: undefined }),
+  new ResourceTemplate("mcp://docs/{ns}/class/{className}", { list: undefined }),
   async (uri, vars) => {
     const ns = String(vars.ns);
     const className = String(vars.className);
@@ -123,7 +122,7 @@ server.resource(
 
 server.resource(
   "docs-method",
-  new ResourceTemplate("docs/{ns}/method/{className}/{methodName}", { list: undefined }),
+  new ResourceTemplate("mcp://docs/{ns}/method/{className}/{methodName}", { list: undefined }),
   async (uri, vars) => {
     const ns = String(vars.ns);
     const className = String(vars.className);
@@ -153,26 +152,60 @@ server.resource(
 
 registerPushTool(server, bridge, shadow);
 
+server.tool(
+  "create_script",
+  "在专案中创建规范化脚本文件。",
+  {
+    projectName: z.string().describe("专案名称"),
+    section: z.enum(["表單", "應用程式", "流程"]).describe("专案区域"),
+    artName: z.string().describe("具体的表单/应用/流程名"),
+    componentId: z.string().describe("组件名或节点名"),
+    event: z.string().describe("事件名 (如 actionPerformed, entry, exit, onClick)"),
+    type: z.enum(["rhino", "browser"]).describe("环境类型"),
+  },
+  async ({ projectName, section, artName, componentId, event, type }) => {
+    // 统一调用 shadow.uriToLocalPath 进行寻址
+    const targetPath = shadow.uriToLocalPath({
+      project: projectName,
+      artifactType: section,
+      nodePath: artName,
+      itemName: componentId,
+      hook: event
+    });
+
+    if (fs.existsSync(targetPath)) throw new Error(`❌ 文件已存在: ${targetPath}`);
+    await fsPromises.mkdir(path.dirname(targetPath), { recursive: true });
+    
+    const template = (section === "流程" || type === "rhino")
+      ? `// [Rhino] ${componentId} - ${event}\n\n{ALL:\n    // Logic\n}\n`
+      : `// [Browser] ${componentId} - ${event}\n(function() {\n    // Client logic\n})();\n`;
+    
+    await fsPromises.writeFile(targetPath, template, "utf8");
+    return { content: [{ type: "text" as const, text: `✅ 脚本创建成功！\n路径: ${targetPath}` }] };
+  }
+);
+const listProjectsHandler = async () => {
+  const res = await bridge.execute(buildListProjectsJS());
+  if (!res.success) throw new Error(res.error?.message || "PDE bridge fail");
+  const projects = JSON.parse(res.value || "[]");
+  if (projects.error) throw new Error(projects.error);
+
+  return {
+    content: [{
+      type: "text" as const,
+      text: (projects as Array<{ id: string; name: string }>)
+        .map(p => `${p.id.padEnd(10)} ${p.name}`)
+        .join("\n"),
+    }],
+  };
+};
+
 // list_projects — 列出所有 PDE 专案
 server.tool(
   "list_projects",
   "列出 PDE 客户端中所有加载的专案 (Discovery Phase: Start here)",
   {},
-  async () => {
-    const res = await bridge.execute(buildListProjectsJS());
-    if (!res.success) throw new Error(res.error?.message || "PDE bridge fail");
-    const projects = JSON.parse(res.value || "[]");
-    if (projects.error) throw new Error(projects.error);
-
-    return {
-      content: [{
-        type: "text" as const,
-        text: (projects as Array<{ id: string; name: string }>)
-          .map(p => `${p.id.padEnd(10)} ${p.name}`)
-          .join("\n"),
-      }],
-    };
-  }
+  listProjectsHandler
 );
 
 // clear_cache — 缓存清理
@@ -244,132 +277,40 @@ server.tool(
   }
 );
 
-// test_rhino_code — 远程执行测试
-server.tool(
-  "test_rhino_code",
-  [
-    "在 PASE/Tomcat Rhino 环境中远程执行 JS 代码片段（用于单元测试）",
-    "自动进行 Babel ES3 降级，返回执行结果或结构化错误",
-  ].join("\n"),
-  {
-    code:    z.string().describe("要执行的 JS 代码（支持 ES6+，自动降级）"),
-    mockDataMap: z.record(z.string(), z.string()).optional()
-      .describe("模拟 dataMap 键值对"),
-    targetFunc: z.string().optional()
-      .describe("要调用的函数名（不填则执行整个脚本）"),
-  },
-  async ({ code, mockDataMap, targetFunc }) => {
-    return testRhinoHandler(code, mockDataMap, targetFunc);
-  }
-);
-
-async function testRhinoHandler(code: string, mockDataMap?: Record<string, string>, targetFunc?: string) {
-    // Babel 降级（如失败则 fallback 到原始代码并记录警告）
-    // 注意：PDE 内置的是旧版 Rhino，本身不支持 ES6，
-    //        Babel 失败时直接发送原始代码会导致 Rhino 报语法错误，
-    //        但这样至少能从工具层返回，而不是框架层崩溃。
-    let transpiledCode = code;
-    let babelWarning = "";
-    try {
-      const result = await transpileForRhino(code, { sourceMap: true });
-      transpiledCode = result.transpiledCode;
-    } catch (babelErr: unknown) {
-      const msg = babelErr instanceof Error ? babelErr.message : String(babelErr);
-      babelWarning = `\n⚠️ Babel 降级失败（代码已原样发送，若包含 ES6 语法可能在旧版 Rhino 报错）: ${msg.split("\n")[0]}`;
+  server.tool(
+    "execute_pde_script",
+    "在 PDE (IDE 客户端) 环境中执行 JS 代码。可访问 pde 变量，用于自动化 IDE 操作。",
+    {
+      code: z.string().describe("JS 代码 (支持 ES6+)")
+    },
+    async ({ code }) => {
+      const { transpiledCode } = await transpileForRhino(code, { sourceMap: true });
+      const res = await bridge.execute(transpiledCode);
+      if (!res.success) return { isError: true, content: [{ type: "text", text: `❌ PDE 执行失败：${res.error?.message}` }] };
+      return { content: [{ type: "text", text: `✅ PDE 执行结果：\n${res.value}` }] };
     }
-    const b64Source = Buffer.from(transpiledCode).toString("base64");
+  );
 
-    const mockDataJson = JSON.stringify(mockDataMap || {});
-    const targetFuncStr = targetFunc || "null";
+  server.tool(
+    "execute_pase_script",
+    "在 PASE Server 或 Tomcat Web 环境中执行 JS 代码。自动注入 Server (PASE) 或 Client (Tomcat) 变量。",
+    {
+      code: z.string().describe("JS 代码 (支持 ES6+)"),
+      target: z.enum(["pase", "tomcat"]).default("pase").describe("目标环境"),
+    },
+    async ({ code, target }) => {
+      const { transpiledCode } = await transpileForRhino(code, { sourceMap: true });
+      const res = (target === "tomcat") 
+        ? await bridge.executeTomcat(transpiledCode)
+        : await bridge.execute(transpiledCode); // 这里的 bridge.execute 会被 Spy 处理注入 Server
 
-    // 构建 High-Fidelity Mock Wrapper
-    const wrapper = `
-    (function() {
-        var dataMap = new java.util.HashMap();
-        var rawArgs = ${mockDataJson};
-        for (var key in rawArgs) { dataMap.put(key, rawArgs[key]); }
-
-        var CONTEXT = {
-            addInfoLog: function(s) { java.lang.System.out.println("[TEST-INFO] " + s); },
-            addErrLog: function(s) { java.lang.System.err.println("[TEST-ERR] " + s); },
-            addWarningLog: function(s) { java.lang.System.out.println("[TEST-WARN] " + s); }
-        };
-
-        var Server = {
-            addInfoLog: function(s) { CONTEXT.addInfoLog(s); },
-            addErrLog: function(s) { CONTEXT.addErrLog(s); },
-            addDebugLog: function(s) { java.lang.System.out.println("[TEST-DEBUG] " + s); },
-            addWarningLog: function(s) { CONTEXT.addWarningLog(s); },
-            getMember: function(id) { return { isResign: function() { return false; }, isDeniedLogin: function() { return false; } }; }
-        };
-
-        var MyTask = { getInstanceID: function() { return "TASK-MOCK-001"; } };
-
-        var b64Str = "${b64Source}";
-        var decoded = "";
-        try {
-            decoded = new java.lang.String(java.util.Base64.getDecoder().decode(b64Str), "UTF-8");
-        } catch (e) {
-            try {
-                decoded = new java.lang.String(new Packages.sun.misc.BASE64Decoder().decodeBuffer(b64Str), "UTF-8");
-            } catch (e2) {
-                throw new Error("Base64 decoding failed: " + e2.toString());
-            }
-        }
-        eval(decoded + "");
-
-        var __targetFn = "${targetFuncStr}";
-        if (__targetFn !== "null") {
-            var __fn;
-            try { __fn = eval(__targetFn); } catch(e) { __fn = null; }
-            if (typeof __fn === "function") {
-                return "RESULT: " + __fn(dataMap) + "\\nDATAMAP: " + dataMap.toString();
-            } else {
-                return "RESULT: [targetFunc '" + __targetFn + "' not found after eval]\\nDATAMAP: " + dataMap.toString();
-            }
-        } else {
-             return "RESULT: Script executed successfully (global).\\nDATAMAP: " + dataMap.toString();
-        }
-    })()`.replace(/\n/g, " ");
-
-    const res = await bridge.execute(wrapper);
-
-    if (res.success) {
-      const outputLines = [];
-      if (res.stdout && res.stdout.length > 0) {
-        outputLines.push("=== STDOUT ===", ...res.stdout, "==============");
+      if (!res.success) {
+        return { isError: true, content: [{ type: "text", text: `❌ ${target.toUpperCase()} 执行失败：${res.error || "未知错误"}` }] };
       }
-      if (res.value) {
-        outputLines.push(res.value);
-      }
-      if (babelWarning) outputLines.push(babelWarning);
-      return {
-        content: [{ type: "text" as const, text: outputLines.join("\n") || "No output" }],
-      };
-    } else {
-      // 从结构化 JSON 抛错中构建基础报错文本（兼容既有 parseRhinoError 流水线提取 ES6 行号）
-      const err = res.error;
-      if (err) {
-        // 重建一个包含原始 (script#0)#line 的堆栈，喂给旧版的 RegExp 反溯
-        const rawOutput = `${err.type}: ${err.message}\n${err.rhinoScriptStack || ""}\n(script#0)#${err.rhinoLineNumber}`;
-        const rhinoErr = await parseRhinoError(rawOutput, code, transpiledCode);
-        
-        if (rhinoErr) {
-          return {
-            isError: true,
-            content: [
-              { type: "text" as const, text: formatRhinoError(rhinoErr) },
-              { type: "text" as const, text: JSON.stringify(err, null, 2) },
-            ],
-          };
-        }
-      }
-      return {
-        isError: true,
-        content: [{ type: "text" as const, text: `Execution failed: ${err ? err.message : "Unknown error"}` }],
-      };
+      return { content: [{ type: "text", text: `✅ ${target.toUpperCase()} 执行结果：\n${res.value}` }] };
     }
-}
+  );
+
 
 // sql_query — 直连数据库查询（通过 PDE Rhino 调用 WFCI SQL 接口）
 server.tool(
@@ -409,26 +350,78 @@ server.tool(
 // search_pase_docs — 搜索 PASE (Server/Form API) 文档
 server.tool(
   "search_pase_docs",
-  "搜索 PASE (Rhino 脚本环境) 类名与方法 (e.g., ServerAPI, dataMap)",
+  "搜索 PASE (Rhino 脚本环境) 类名与方法 (e.g., ServerAPI, dataMap)。此为专案脚本开发的第一参考文档。",
   { query: z.string().describe("搜索关键词") },
   async ({ query }) => {
     const results = await paseParser.searchClasses(query);
-    if (results.length === 0) return { content: [{ type: "text", text: "No matches found in PASE docs." }] };
-    const text = results.map(r => `- ${r.fullName} (mcp://docs/pase/class/${r.fullName})`).join("\n");
-    return { content: [{ type: "text", text: `Found ${results.length} classes:\n${text}` }] };
+    const hint = [
+      "⚠️ Agent 必读：Rhino 环境全局变量映射与注入准则",
+      "  - Tomcat (Web 表单) 环境：",
+      "    * FormAPI  → Form   (Interface) - 仅在表单 Action/Component Action 注入",
+      "    * ClientAPI → Client (Interface) - 仅在 Tomcat 端的 Rhino 环境注入",
+      "  - PASE (Server 端) 环境：",
+      "    * ServerAPI → Server (Interface) - PASE 环境全局注入（含定时任务、全局脚本）",
+      "    * Task      → MyTask (Class)     - 仅在节点 Action (Pre/Post/Action) 注入",
+      "  - 变量引用：必须直接使用上述变量名。严禁使用类名全称（如 pe.pase.FormAPI）引用。",
+      "  - 优先级：Rhino 开发优先参考 PASE Docs，非定制 Java 不参考 WFCI Docs。",
+      ""
+    ].join("\n");
+
+    if (results.length === 0) return { content: [{ type: "text", text: hint + "No matches found in PASE docs." }] };
+    const text = results.map(r => `- [${r.type}] ${r.fullName} (mcp://docs/pase/class/${r.fullName})`).join("\n");
+    return { content: [{ type: "text", text: `${hint}Found ${results.length} classes:\n${text}` }] };
   }
 );
 
 // search_wfci_docs — 搜索 WFCI (Java External API) 文档
 server.tool(
   "search_wfci_docs",
-  "搜索 WFCI (外部 Java RMI 接口) 类名与方法 (e.g., WFCI, TaskManager)",
+  "搜索 WFCI (外部 Java RMI 接口) 类名与方法 (e.g., WFCI, TaskManager)。仅用于定制 Java 开发参考。",
   { query: z.string().describe("搜索关键词") },
   async ({ query }) => {
     const results = await wfciParser.searchClasses(query);
-    if (results.length === 0) return { content: [{ type: "text", text: "No matches found in WFCI docs." }] };
-    const text = results.map(r => `- ${r.fullName} (mcp://docs/wfci/class/${r.fullName})`).join("\n");
-    return { content: [{ type: "text", text: `Found ${results.length} classes:\n${text}` }] };
+    const warning = [
+      "⚠️ 注意：WFCI (Workflow Command Interface) 是用于外部 Java RMI 的命令接口。",
+      "⚠️ 使用准则：",
+      "  - 标准 Rhino 脚本开发应优先参考 PASE 接口，避免跨进程调用开销。",
+      "  - 核心入口类：si.wfinterface.WFCI, si.wfinterface.WCCI, si.WFCIFactory",
+      "  - 使用场景：外部系统集成、独立的 Java 管理工具开发。",
+      "\n"
+    ].join("\n");
+
+    if (results.length === 0) return { content: [{ type: "text", text: warning + "No matches found in WFCI docs." }] };
+    const text = results.map(r => `- [${r.type}] ${r.fullName} (mcp://docs/wfci/class/${r.fullName})`).join("\n");
+    return { content: [{ type: "text", text: `${warning}Found ${results.length} classes:\n${text}` }] };
+  }
+);
+
+// inspect_doc — 获取详细文档
+server.tool(
+  "inspect_doc",
+  "获取指定类或接口的详细文档（描述、继承、方法摘要）",
+  {
+    ns: z.enum(["pase", "wfci"]).describe("文档命名空间"),
+    className: z.string().describe("类名或全名 (e.g., ServerAPI 或 pe.pase.Task)")
+  },
+  async ({ ns, className }) => {
+    const parser = ns === "pase" ? paseParser : wfciParser;
+    const detail = await parser.getClassDetail(className);
+    if (!detail) return { content: [{ type: "text", text: `❌ 找不到类: ${className} (在 ${ns} 文档中)` }] };
+
+    const md = [
+      `# [${ns.toUpperCase()}] Class: ${detail.fullName}`,
+      `**Package**: ${detail.package}`,
+    ];
+    if (detail.inheritance) md.push(`**Inherits**: ${detail.inheritance.join(" -> ")}`);
+    if (detail.interfaces) md.push(`**Implements**: ${detail.interfaces.join(", ")}`);
+    md.push(`\n## Description\n${detail.description}`);
+    md.push(`\n## Methods Summary`);
+    detail.methods.forEach(m => {
+      md.push(`- \`${m.signature}\` — ${m.shortDescription}`);
+    });
+    md.push(`\n💡 提示：使用 \`read_resource\` 并传入 \`mcp://docs/${ns}/method/${className}/{methodName}\` 获取具体方法参数详情。`);
+
+    return { content: [{ type: "text", text: md.join("\n") }] };
   }
 );
 
@@ -852,7 +845,8 @@ server.tool(
 
     const res = await bridge.execute(script);
     if (!res.success) {
-      return { content: [{ type: "text", text: `❌ SSO 生成失败: ${res.error}` }] };
+      const errMsg = res.error ? (res.error.message || JSON.stringify(res.error)) : "Unknown error";
+      return { content: [{ type: "text", text: `❌ SSO 生成失败: ${errMsg}` }] };
     }
 
     const ssoUrl = `http://localhost:8080/WebAgenda/SingleSignon.do?key=${res.value}`;
@@ -874,9 +868,9 @@ server.tool(
   },
   async ({ query }) => {
     const sql = `
-      SELECT FreqapID, FreqapName, ArtID, RoleID 
-      FROM Freqap_GenInf 
-      WHERE FreqapID = '${query}' OR FreqapName LIKE '%${query}%'
+      SELECT FreID as FreqapID, Name as FreqapName, ArtID 
+      FROM Freqap 
+      WHERE FreID = '${query}' OR Name LIKE '%${query}%'
     `;
     const res = await executeQuery(sql);
     
@@ -897,7 +891,7 @@ const pullProjectHandler = async ({ projectName }: { projectName: string }) => {
     if ((data as any).error) throw new Error((data as any).error);
 
     const project = data.info.name;
-    const prjPath = path.join(config.projectsRoot, project);
+    const prjPath = shadow.getProjectRoot(project);
     await fsPromises.mkdir(prjPath, { recursive: true });
 
     // 1. 基础元数据
@@ -918,8 +912,9 @@ const pullProjectHandler = async ({ projectName }: { projectName: string }) => {
     const writtenFiles = new Set<string>();
 
     /** 写入脚本辅助逻辑 */
-    const writeScript = async (artifactType: string, nodePath: string, hook: string, code: string, nodeId?: string) => {
-      const uri = `mcp://pde-scripts/${encodeURIComponent(project)}/${encodeURIComponent(artifactType)}/${encodeURIComponent(nodePath)}/${encodeURIComponent(hook)}.js`;
+    const writeScript = async (artifactType: string, nodePath: string, hook: string, code: string, nodeId?: string, itemName?: string) => {
+      const hookKey = itemName ? `${itemName}${hook}` : hook;
+      const uri = `mcp://pde-scripts/${encodeURIComponent(project)}/${encodeURIComponent(artifactType)}/${encodeURIComponent(nodePath)}/${encodeURIComponent(hookKey)}.js`;
       const target = parseResourceUri(uri);
       if (nodeId) target.nodeId = nodeId;
       const status = await shadow.getScriptSyncStatus(target);
@@ -1088,7 +1083,7 @@ const pullProjectHandler = async ({ projectName }: { projectName: string }) => {
               }
               // 修正：Process 节点的 action 脚本始终命名为 autoAction
               const finalHook = (hook === "action") ? "autoAction" : hook;
-              await writeScript("流程關卡", nodePath, finalHook, code, node.id);
+              await writeScript("流程", nodePath, finalHook, code, node.id);
             }
           }
         }
@@ -1097,7 +1092,7 @@ const pullProjectHandler = async ({ projectName }: { projectName: string }) => {
       }
     };
 
-    const processesRoot = path.join(prjPath, "流程關卡");
+    const processesRoot = path.join(prjPath, "流程");
     writtenDirs.add(path.normalize(processesRoot));
     const visited = new Set<string>();
     // 在 Agentflow 中，顶层流程节点的 parentID 通常是专案 ID
@@ -1231,6 +1226,7 @@ const pullProjectHandler = async ({ projectName }: { projectName: string }) => {
         for (const hook in formData.events) {
           const code = formData.events[hook];
           if (code && code.trim().length > 0) {
+            // 如果 hook 是 "btnSave.onclick"，则拆分出 itemName
             await writeScript(artifactType, nodePath, hook, code, node.id);
           }
         }
@@ -1247,7 +1243,7 @@ const pullProjectHandler = async ({ projectName }: { projectName: string }) => {
     }
 
     // 3. 清理孤儿文件 (Orphan Pruning) - 仅限托管目录
-    const managedCategories = ["流程關卡", "表單", "應用程式"];
+    const managedCategories = ["流程", "表單", "應用程式"];
     for (const cat of managedCategories) {
       const catPath = path.join(prjPath, cat);
       try {
@@ -1462,15 +1458,15 @@ async function main() {
     } else if (toolName === "test_rhino_code") {
       const codePath = process.argv[3];
       const mockDataJson = process.argv[4] || "{}";
+      const target = (process.argv[5] as "pase" | "tomcat") || "pase";
       if (!codePath) {
-        console.error("Usage: node dist/index.js test_rhino_code <codePath> [mockDataJson]");
+        console.error("Usage: node dist/index.js test_rhino_code <codePath> [mockDataJson] [target]");
         process.exit(1);
       }
       try {
         const code = fs.readFileSync(codePath, "utf-8");
         const mockDataMap = JSON.parse(mockDataJson);
-        const result = await testRhinoHandler(code, mockDataMap);
-        console.log(JSON.stringify(result, null, 2));
+        const result = { success: false, message: "test_rhino_code handler not found" };        console.log(JSON.stringify(result, null, 2));
         process.exit(0);
       } catch (e) {
         console.error("CLI Execution failed:", e);
@@ -1490,6 +1486,101 @@ async function main() {
         } else {
           console.log(JSON.stringify(result.rows, null, 2));
         }
+        process.exit(0);
+      } catch (e) {
+        console.error("CLI Execution failed:", e);
+        process.exit(1);
+      }
+    } else if (toolName === "list_projects") {
+      try {
+        const result = await listProjectsHandler();
+        console.log(JSON.stringify(result, null, 2));
+        process.exit(0);
+      } catch (e) {
+        console.error("CLI Execution failed:", e);
+        process.exit(1);
+      }
+    } else if (toolName === "search_pase_docs") {
+      const query = process.argv[3];
+      if (!query) {
+        console.error("Usage: node dist/index.js search_pase_docs <query>");
+        process.exit(1);
+      }
+      try {
+        const results = await paseParser.searchClasses(query);
+        const hint = [
+          "⚠️ Agent 必读：Rhino 环境全局变量映射与注入准则",
+          "  - Tomcat (Web 表单) 环境：",
+          "    * FormAPI  → Form   (Interface) - 仅在表单 Action/Component Action 注入",
+          "    * ClientAPI → Client (Interface) - 仅在 Tomcat 端的 Rhino 环境注入",
+          "  - PASE (Server 端) 环境：",
+          "    * ServerAPI → Server (Interface) - PASE 环境全局注入（含定时任务、全局脚本）",
+          "    * Task      → MyTask (Class)     - 仅在节点 Action (Pre/Post/Action) 注入",
+          "  - 变量引用：必须直接使用上述变量名。严禁使用类名全称（如 pe.pase.FormAPI）引用。",
+          "  - 优先级：Rhino 开发优先参考 PASE Docs，非定制 Java 不参考 WFCI Docs。",
+          ""
+        ].join("\n");
+        console.log(hint);
+        if (results.length === 0) {
+          console.log("No matches found in PASE docs.");
+        } else {
+          console.log(`Found ${results.length} classes:`);
+          results.forEach(r => console.log(`- [${r.type}] ${r.fullName}`));
+        }
+        process.exit(0);
+      } catch (e) {
+        console.error("CLI Execution failed:", e);
+        process.exit(1);
+      }
+    } else if (toolName === "search_wfci_docs") {
+      const query = process.argv[3];
+      if (!query) {
+        console.error("Usage: node dist/index.js search_wfci_docs <query>");
+        process.exit(1);
+      }
+      try {
+        const results = await wfciParser.searchClasses(query);
+        const warning = [
+          "⚠️ 注意：WFCI (Workflow Command Interface) 是用于外部 Java RMI 的命令接口。",
+          "⚠️ 使用准则：",
+          "  - 标准 Rhino 脚本开发应优先参考 PASE 接口，避免跨进程调用开销。",
+          "  - 核心入口类：si.wfinterface.WFCI, si.wfinterface.WCCI, si.WFCIFactory",
+          "  - 使用场景：外部系统集成、独立的 Java 管理工具开发。",
+          ""
+        ].join("\n");
+        console.log(warning);
+        if (results.length === 0) {
+          console.log("No matches found in WFCI docs.");
+        } else {
+          console.log(`Found ${results.length} classes:`);
+          results.forEach(r => console.log(`- [${r.type}] ${r.fullName}`));
+        }
+        process.exit(0);
+      } catch (e) {
+        console.error("CLI Execution failed:", e);
+        process.exit(1);
+      }
+    } else if (toolName === "inspect_doc") {
+      const ns = process.argv[3] as "pase" | "wfci";
+      const className = process.argv[4];
+      if (!ns || !className) {
+        console.error("Usage: node dist/index.js inspect_doc <ns> <className>");
+        process.exit(1);
+      }
+      try {
+        const parser = ns === "pase" ? paseParser : wfciParser;
+        const detail = await parser.getClassDetail(className);
+        if (!detail) {
+          console.error(`Class ${className} not found in ${ns} docs.`);
+          process.exit(1);
+        }
+        console.log(`# [${ns.toUpperCase()}] Class: ${detail.fullName}`);
+        console.log(`Package: ${detail.package}`);
+        if (detail.inheritance) console.log(`Inherits: ${detail.inheritance.join(" -> ")}`);
+        if (detail.interfaces) console.log(`Implements: ${detail.interfaces.join(", ")}`);
+        console.log(`\nDescription:\n${detail.description}`);
+        console.log(`\nMethods Summary:`);
+        detail.methods.forEach(m => console.log(`- ${m.signature} -- ${m.shortDescription}`));
         process.exit(0);
       } catch (e) {
         console.error("CLI Execution failed:", e);

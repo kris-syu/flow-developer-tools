@@ -37,8 +37,11 @@
     - [SECURITY_GUIDELINES.md](SECURITY_GUIDELINES.md): 安全红线与数据防护指南。
 - [legacy_archive/](legacy_archive/): 历史文档归档区。
 
-**4. MCP 服务器 (MCP Server)**
-- [mcp-server/MCP_SERVER_ROADMAP.md](mcp-server/MCP_SERVER_ROADMAP.md): MCP Server 架构与工具列表。
+**4. MCP 服务器 (MCP v2 Ecosystem)**
+- [mcp-server-v2/](mcp-server-v2/): 下一代模块化 MCP Server 源码。
+    - `agentflow-dev`: 专案生命周期与同步引擎。
+    - `agentflow-runtime`: PASE/Tomcat 运行时控制与执行引擎。
+    - `agentflow-doc`: API 文档搜索与深度探测引擎。
 
 **5. 专案生命周期 (Lifecycle)**
 - [INITIAL_CONTEXT.md](INITIAL_CONTEXT.md): 會話啟動時的全域背景。
@@ -47,36 +50,39 @@
 
 ---
 
-## ⚡ MCP 工具速查 (Quick Reference)
+## ⚡ MCP 工具速查 (Standard v2.0)
 
-AI 助手通过 **`agentflow-mcp`** MCP Server 操作一切，以下是核心工具：
+工作区依赖三个专业化服务器，核心工具如下：
 
-| MCP 工具 | 功能 |
+### 🛠️ Agentflow-Dev (开发与同步)
+| 工具 | 功能 |
 | :--- | :--- |
-| `push_to_pde` | ES6 代码双写入库（Babel降级 + Shadow存档） |
-| `pull_project` | **(UPGRADED)** 物化专案脚手架（含脚本+高保真元数据+ES6保护）|
-| `export_project`| **(NEW)** 导出专案二进制 `.prj` 备份 |
-| `test_rhino_code` | 远程执行/调试 JS |
-| `sql_query` | 直接执行 SQL 查询 |
-| `search_org` | 搜索人员/部门/职务 |
-| `get_org_details` | 获取节点详情及子级 |
-| `get_manager_chain` | 追踪汇报线 (向上 10 层)|
-| `clear_cache` | 清理 PASE / Tomcat 缓存 |
-| `list_projects` | 列出所有 PDE 专案 |
-| `start_workflow` | 启动流程实例 (含 DataMap) |
-| `get_workflow_instance`| 追踪流程任务树 |
-| `generate_sso_url` | 生成免密跳转链接 |
-| `search_standalone_app`| 搜索独立应用 (MFP) |
-| `ping` | 探测 PDE Bridge 连通状态 |
+| `pull_project` | **(CORE)** 将 PDE 专案全量同步至本地物理目录 |
+| `push_to_pde` | **(CORE)** ES6+ 代码双写入库（Babel 降级 + Shadow 存档） |
+| `create_script` | 在本地按命名规范创建新脚本 |
+| `inspect_artifact`| 深度探测组件、表单、应用或流程的原始属性 |
+| `update_property` | 更新对象属性（支持 SAFE 属性原子修改） |
+| `list_projects` | 列出 PDE 中所有加载的专案 |
+| `ping_pde` | 探测 PDE Bridge 连通状态 |
 
-**MCP 资源 (Resources)**：
-
-| 资源 URI | 内容 |
+### 🚀 Agentflow-Runtime (运行时执行)
+| 工具 | 功能 |
 | :--- | :--- |
-| `mcp://pde-scripts/<prj>/<flow>/<node>/<hook>` | 读取/写入脚本 |
-| `mcp://pde-flows/<prj>` | Mermaid 流程拓扑图 |
-| `mcp://pde-forms/<prj>/<form>` | 表单控件 JSON Schema |
-| `mcp://pde-context/<prj>` | 专案全局上下文 |
+| `execute_pase_script` | 在 PASE/Tomcat 引擎中远程执行/验证 JS 代码 |
+| `execute_pde_script` | 在 PDE 客户端执行 Rhino 脚本（用于 UI 自动化） |
+| `clear_cache` | 清理服务器缓存 (`pase`, `tomcat-form`, `all`) |
+| `generate_sso_url` | 生成免密登录 (SSO) 跳转链接 |
+| `start_workflow` | 启动新流程实例 (支持 DataMap) |
+| `sql_query` | 执行 SQL 查询 (DB 审计) |
+| `search_org` | 模糊搜索组织架构 (人员/部门/职务) |
+
+### 📖 Agentflow-Doc (API 文档)
+| 工具 | 功能 |
+| :--- | :--- |
+| `search_docs` | 搜索 PASE 或 WFCI 类名与方法 |
+| `inspect_doc` | 获取指定类或接口的详细文档 |
+
+**注：v2 已全面弃用 `mcp://` 资源路由模式，改为使用 `pull_project` 和 `inspect_artifact` 进行数据访问。**
 
 ---
 
@@ -95,12 +101,12 @@ AI 助手通过 **`agentflow-mcp`** MCP Server 操作一切，以下是核心工
 ## 🔄 核心同步链路 (MCP-Native Sync)
 
 ```
-1. 探测   → ping (确认 PDE Bridge 在线)
-2. 勘测   → list_projects / mcp://pde-scripts (取得当前线上代码)
+1. 探测   → ping_pde (确认连接)
+2. 勘测   → list_projects & pull_project (取得物理镜像)
 3. 开发   → 在本地编辑 .js，使用 ES6+ 语法
-4. 测试   → test_rhino_code (原位执行，Source Map 精准报错)
+4. 测试   → execute_pase_script (原位执行验证)
 5. 推送   → push_to_pde (Babel 降级 → 双写入库)
-6. 生效   → clear_cache (清理 PASE + Tomcat)
+6. 生效   → clear_cache (清理缓存)
 ```
 
 ---

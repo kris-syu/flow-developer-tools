@@ -17,7 +17,7 @@ import { ShadowFS } from "../core/shadow-fs.js";
 import { transpileForRhino, BabelUnsupportedSyntaxError } from "../transpiler/rhino-babel.js";
 import { parseRhinoError, formatRhinoError } from "../error-parser/java-error.js";
 import {
-  buildPushArtifactJS, buildPushProcessJS, buildClearCacheJS,
+  buildPushArtifactJS, buildPushProcessJS, buildPushLibraryJS, buildClearCacheJS,
   type PushArtifactParams,
 } from "../core/pde-templates.js";
 import { parseResourceUri } from "../resources/pde-resource.js";
@@ -28,8 +28,8 @@ import { type UriParseResult } from "../core/shadow-fs.js";
 export const PushToolInput = z.object({
   resourceUri: z.string()
     .regex(
-      /^mcp:\/\/pde-scripts\/[^/]+\/[^/]+\/.+\/[^/]+(?:\.js)?$/,
-      "URI 格式错误，期望：mcp://pde-scripts/{project}/{type}/{nodePath}/{hook}.js"
+      /^mcp:\/\/pde-scripts\/(?:library\/|[^/]+\/[^/]+\/).+$/,
+      "URI 格式错误，期望：\n  - 專案：mcp://pde-scripts/{project}/{type}/{nodePath}/{hook}.js\n  - 函式庫：mcp://pde-scripts/library/{path}/{name}.js"
     )
     .describe("目标虚拟 URI，指定写入位置"),
 
@@ -259,11 +259,15 @@ export async function executePushPipeline(
 // ─── 辅助：根据目标类型选择推送模板 ─────────────────────────────────────────
 
 function buildPushCommand(target: UriParseResult, es3Code: string): string {
+  // 处理全局库推送
+  if (target.project === "library") {
+    return buildPushLibraryJS(target.nodePath, target.hook, es3Code);
+  }
+
   const parts = target.nodePath.split("/");
   const artName = parts[0];
-  // 如果 nodePath 有多层，则最后一层是 itemName；
-  // 如果只有一层，则默认为 "Form"（表示 Artifact 自身，如 LayerPane）
-  let itemName = parts.length > 1 ? parts[parts.length - 1] : "Form";
+  // 修正：优先使用从 URI 解析出的 itemName，其次是 nodePath 尾段，最后默认为 Form
+  let itemName = target.itemName || (parts.length > 1 ? parts[parts.length - 1] : "Form");
 
   if (target.artifactType === "流程關卡") {
     if (!target.nodeId) {
@@ -283,7 +287,8 @@ function buildPushCommand(target: UriParseResult, es3Code: string): string {
     const isProperty = target.hook.startsWith("on") || target.hook === "postJavaScript";
     const hookType = isProperty ? "property" : "method";
 
-    const tasksList = [{ item: target.nodeId || itemName || "Form", hook: target.hook, type: hookType, content: es3Code }];
+    // 修正：使用解析出的 itemName 确保精准推送到特定元件
+    const tasksList = [{ item: target.nodeId || itemName, hook: target.hook, type: hookType, content: es3Code }];
 
     return buildPushArtifactJS({
       prjName: target.project,

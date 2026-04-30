@@ -6,6 +6,7 @@ export interface ClassMetadata {
     fullName: string;
     package: string;
     path: string;
+    type: "Class" | "Interface";
 }
 
 export interface MethodSummary {
@@ -44,17 +45,18 @@ export class DocParser {
         const allBtnFile = path.join(this.root, "allclasses-frame.html");
         try {
             const content = await fs.readFile(allBtnFile, "utf-8");
-            const pattern = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>(?:<span[^>]*>)?(?:<i>|<I>)?([^<]+)(?:<\/i>|<\/I>)?(?:<\/span>)?<\/a>/gi;
+            const pattern = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>(?:<span[^>]*>)?(<i>|<I>)?([^<]+)(?:<\/i>|<\/I>)?(?:<\/span>)?<\/a>/gi;
             let match;
             while ((match = pattern.exec(content)) !== null) {
-                const [_, relPath, name] = match;
+                const [_, relPath, isItalic, name] = match;
                 const pkgParts = relPath.split("/").slice(0, -1);
                 const pkg = pkgParts.join(".");
                 this.classes.push({
                     name: name.trim(),
                     fullName: pkg ? `${pkg}.${name.trim()}` : name.trim(),
                     package: pkg || "(default)",
-                    path: relPath
+                    path: relPath,
+                    type: isItalic ? "Interface" : "Class"
                 });
             }
             this.initialized = true;
@@ -65,11 +67,32 @@ export class DocParser {
 
     async searchClasses(query: string): Promise<ClassMetadata[]> {
         await this.init();
-        const q = query.toLowerCase();
-        return this.classes.filter(c => 
-            c.name.toLowerCase().includes(q) || 
-            c.fullName.toLowerCase().includes(q)
-        ).slice(0, 50);
+        const q = query.trim();
+        if (!q) return [];
+
+        // 尝试作为正则处理
+        let regex: RegExp | null = null;
+        try {
+            if (/[*?+^$|\\()[\]{}]/.test(q)) {
+                regex = new RegExp(q, "i");
+            }
+        } catch (e) {
+            // 正则解析失败则退回到普通搜索
+        }
+
+        const tokens = q.toLowerCase().split(/\s+/);
+
+        return this.classes.filter(c => {
+            const name = c.name.toLowerCase();
+            const fullName = c.fullName.toLowerCase();
+
+            if (regex) {
+                return regex.test(c.name) || regex.test(c.fullName);
+            }
+
+            // 多词匹配：必须包含所有 token
+            return tokens.every(token => name.includes(token) || fullName.includes(token));
+        }).slice(0, 50);
     }
 
     async getClassDetail(className: string): Promise<ClassDetail | null> {

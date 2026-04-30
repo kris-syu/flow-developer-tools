@@ -13,12 +13,14 @@
 **作为 AI 助手，在进行任何实质性操作前，必须首先执行此探测流程：**
 
 1. **环境发现**：运行 `list_projects` 获取当前环境的所有专案 ID。
-2. **组织勘察**：运行 `search_org` 熟悉部门结构、成员分布及核心职务。
-3. **API 勘察**：运行 `search_pase_docs` 或 `search_wfci_docs` 熟悉核心 API 类。
-4. **资源发现**：运行 `list_resources` 查看所有可用的虚拟资源路径。
-5. **脚手架物化**：运行 `pull_project` 将远端专案物理同步到本地 projects 目录。
-6. **工具熟悉**：运行 `list_tools` 熟悉 `push_to_pde`、`test_rhino_code`、`export_project` 等。
-7. **深度分析**：针对特定项目运行 `mcp://pde-context/<prjId>` 获取该专案的完整上下文。
+2. **架构核对**：明确 `library/` 文件夹为全局 JS 库源码，`projects/` 为业务专案脚本。
+3. **组织勘察**：运行 `search_org` 熟悉部门结构、成员分布及核心职务。
+4. **API 勘察**：运行 `search_docs` 熟悉核心 API 类（使用 `ns: pase|wfci`）。
+5. **本地物化 (Hydration)**：
+   - 业务专案：运行 `pull_project` 到本地 `projects/{prjName}` 目录。
+   - 全局库：从本地 `library/` 目录直接读取。
+6. **工具熟悉**：熟悉 `Agentflow-Dev` (同步), `Agentflow-Runtime` (执行), `Agentflow-Doc` (文档) 三大服务器提供的工具集。
+7. **深度分析**：针对特定项目运行 `inspect_artifact` 获取该专案的元数据。
 
 ---
 
@@ -26,18 +28,18 @@
 
 **场景**: 收到需求或识别到 Bug 时。
 
-1. **环境连通**：`ping`
+1. **环境连通**：`ping_pde`
 2. **项目物化 (Bootstrapping)**：如果本地 `projects/` 缺项目脚本，执行 `pull_project` 全向物化。
    - 工具：`pull_project`（内置 ES6 保护，不会覆盖本地已同步的源码）
 3. **API 精准查阅 (Mandatory)**：在编写任何 Rhino 脚本前，必须通过文档引擎确认方法签名。
-   - 资源：`mcp://docs/<namespace>/class/<className>` & `mcp://docs/<namespace>/method/...`
-   - 工具：`search_pase_docs` (Server/Form) / `search_wfci_docs` (RMI/DB)
-4. **提取源码**：读取目标节点的当前线上逻辑。
-   - 资源：`mcp://pde-scripts/<prj>/<flow>/<node>/<hook>`
-5. **理解表单**：获取表单控件结构与业务字段。
-   - 资源：`mcp://pde-forms/<prj>/<form>`
-6. **看懂流程**：通过 Mermaid 图快速理解流转拓扑。
-   - 资源：`mcp://pde-flows/<prj>`
+   - **优先级规则**：开发专案脚本 (Rhino) 必须优先参考 **PASE Doc**；定制 Java 开发参考 **WFCI Doc**。
+   - **变量映射规则**：在脚本中严禁使用类名全称，必须使用自动注入的简称变量：
+     - Tomcat (Web): `FormAPI` -> **`Form`**, `ClientAPI` -> **`Client`**
+     - PASE (Server): `ServerAPI` -> **`Server`**, `Task` -> **`MyTask`**
+   - 资源：使用 `inspect_doc` 或 `search_docs` 获取 API 详情。
+4. **提取源码**：读取本地同步后的逻辑。
+5. **理解表单**：使用 `inspect_artifact` (type: Form) 获取表单控件结构与业务字段。
+6. **看懂流程**：通过 `pull_project` 生成的 `topology.yaml` 理解流转拓扑。
 7. **核对执行者**：验证流程节点的派送对象与审批逻辑。
    - 工具：`search_org` (查找人员/职务), `get_manager_chain` (获取汇报链), `get_org_details` (查看职务成员)
 8. **数据验证**：通过 SQL 确认数据库状态。
@@ -59,23 +61,33 @@
         - 必须使用语义化命名（如 txtReason）。
         - 标准事件 (`actionPerformed`) 推送后在本地映射为 `元件名.js` (如 `Button1.js`)。
     - **环境隔离规则**:
-        - **Browser 层** (browser/): 严禁调用 Server/Form/Client API。
-        - **Rhino 层** (rhino/): 使用 `Database.once("AF40_MT")` 进行数据库操作。
+        - **PASE (Server Engine / Server)**: 处理节点逻辑。API: `Server`, `MyTask`。
+        - **Web (Tomcat Server / Client)**: 处理表单业务及元件 Action。API: `Client`, `Form`。支持 `loadLibrary` & `#include`。
+        - **Browser (Client Page / Page)**: 处理 UI 交互与 `postJavaScript`。无业务 API。使用 `Database.once("AF40_MT")` 需在支持的环境进行。
     - 使用 `dataMap.put()` 而非直接赋值
-    - `loadLibrary` 路径引用正确
-    - **不使用** `async/await`（Rhino 不支持，MCP 会拒绝推送）
+    ### 1.4 瀏覽器端同步陷阱 (Browser Sync Pitfalls)
+    - **大小寫敏感性**：PDE 中的屬性如 `onLoad` 和 `onClick` 必須嚴格匹配大小寫。
+    - **URI 路由機制**：已於 v1.0.1 修正。當前 MCP Server 在處理組件事件時，URI 會包含組件名（如 `btnSave.onclick.js`），有效防止事件衝突。
+    - **最佳實踐**：
+        - 在同步瀏覽器端脚本前，先執行 `inspect_component` 確定 PDE 中的準確屬性名。
+        - 若發生同步異常或內容被空置，應優先使用 `update_component_property` 進行強制覆蓋。
+    - **引擎限制**：**不使用** `async/await`（Rhino 不支持，MCP 會拒絕推送）。
 
 ---
 
-## 第三阶段：原子化验证 (Verification)
+## 第三阶段：高保真验证 (High-Fidelity Verification)
 
-**场景**: 代码编写完成后，推送前必须验证。
+**场景**: 代码编写完成后，推送前或推送后必须进行真实环境验证。
 
-1. **Mock 测试**：在 PDE 的 Rhino 引擎中原位执行，模拟 dataMap 数据注入。
-   - 工具：`test_rhino_code`，参数 `code`、`mockDataMap`、`targetFunc`
-   - MCP Server 自动注入 `CONTEXT`、`Server`、`dataMap` mock 对象
-   - 报错时自动通过 Source Map 反溯到 ES6 源码行号
-2. **验证通过标志**：`test_rhino_code` 返回结果中无 `isError: true`。
+1. **零 Mock 验证**：在真实的 Agentflow 进程（Tomcat 或 PASE）中执行脚本，直接调用原生 API。
+   - 工具：**`execute_pase_script`**
+   - 参数：`code` (逻辑代码), `target` ("tomcat" 或 "pase")
+   - **Tomcat 验证**：自动注入 `WFCI`, `Client` 实例，用于验证表单逻辑。
+   - **PASE 验证**：自动注入 `Server` 实例，用于验证节点逻辑。
+2. **IDE 自动化验证**：若涉及 PDE 界面操作，在 PDE 客户端执行脚本。
+   - 工具：**`execute_pde_script`**
+   - 自动注入 `pde` (主窗口句柄) 变量。
+3. **验证通过标志**：脚本返回预期结果，且 Console 日志中无 Java 异常堆栈。
 
 ---
 
@@ -111,5 +123,5 @@
  
  ---
  
- > [!TIP]
- > **AI 建议策略**：AI 应主动建议执行第三阶段的步骤，例如："我已完成代码修改，建议在推送前先使用 `test_rhino_code` 做原位验证，你希望进行测试吗？"
+  > [!TIP]
+ > **AI 建议策略**：AI 应主动建议执行第三阶段的步骤，例如："我已完成代码修改，建议在推送前先使用 `execute_pase_script` 做原位验证，你希望进行测试吗？"

@@ -1,3 +1,4 @@
+import * as fsSync from "node:fs";
 // src/core/shadow-fs.ts
 // Shadow 文件系统管理 — 维护本地 projects/ 目录与 .mcp_metadata/
 
@@ -10,6 +11,7 @@ export interface UriParseResult {
   artifactType: string;
   nodePath: string; // 层级路径，如 "Parent/Child"
   nodeId?: string;
+  itemName?: string; // 修正：支持组件名（用于 Form Item 事件）
   hook: string;
 }
 
@@ -67,30 +69,63 @@ export class ShadowFS {
    * - hook == "postJavaScript" → browser/Form_Shared.js
    * - 其余 → rhino/ 子目录，文件名为 hook + ".js"
    */
+  /** 获取项目的物理根目录（处理 library 重定向） */
+  getProjectRoot(project: string): string {
+    if (project === "library") {
+      return path.join(path.dirname(this.projectsRoot), "library");
+    }
+    return path.join(this.projectsRoot, project);
+  }
+
+  get workspaceRoot(): string {
+    return path.dirname(this.projectsRoot);
+  }
+
   uriToLocalPath(t: UriParseResult): string {
-    const BROWSER_EVENTS = ['onchange', 'onclick', 'onfocus', 'onkeypress', 'onmouseout', 'onmouseover', 'onload', 'onunload', 'onunload'];
-    let subfolder: string;
-    let filename: string;
+    const BROWSER_EVENTS = ['onchange', 'onclick', 'onfocus', 'onkeypress', 'onmouseout', 'onmouseover', 'onload', 'onunload', 'onblur', 'onkeydown'];
 
-    const lowHook = t.hook.toLowerCase();
-    const isBrowser = t.hook === "postJavaScript" || BROWSER_EVENTS.some(ev => lowHook.startsWith(ev));
-
-    if (t.artifactType === "流程關卡") {
-      subfolder = "rhino";
-      filename = `${t.hook}.js`;
-    } else {
-      // 表單 或 應用程式
-      subfolder = isBrowser ? "browser" : "rhino";
-      filename = (t.hook === "postJavaScript") ? "Form_Shared.js" : `${t.hook}.js`;
+    // 1. 函式庫
+    if (t.artifactType === "AF_ScriptLibrary" || t.project === "library") {
+      const packagePath = t.nodePath.replace(/\./g, path.sep);
+      return path.join(this.workspaceRoot, "library", packagePath, t.hook + ".js");
     }
 
-    // nodePath 已经包含了父节点目录
-    return path.join(this.projectsRoot, t.project, t.artifactType, t.nodePath, subfolder, filename);
+    // 2. 流程
+    // 2. 流程
+    if (t.artifactType === "流程" || t.artifactType === "流程關卡") {
+      return path.join(this.projectsRoot, t.project, "流程", t.nodePath, t.itemName || "", t.hook + ".js");
+    }
+
+    // 3. 表單/應用
+    const lowHook = t.hook.toLowerCase();
+    const isBrowser = t.hook === "postJavaScript" || BROWSER_EVENTS.some(ev => lowHook.startsWith(ev));
+    const subfolder = isBrowser ? "browser" : "rhino";
+    
+    let filename = "";
+    const rawItemName = (t.itemName || "").trim();
+    const isFormRoot = /^(Form|FormLayerPane)$/i.test(rawItemName);
+    const cleanItemName = isFormRoot ? "" : rawItemName;
+    
+    if (!cleanItemName) {
+      filename = t.hook + ".js";
+    } else {
+      if (t.hook === "actionPerformed" || t.hook === "action" || t.hook === cleanItemName) {
+        filename = cleanItemName + ".js";
+      } else {
+        filename = cleanItemName + "$" + t.hook + ".js";
+      }
+    }
+
+    if (t.hook === "postJavaScript") filename = "Shared_UI.js";
+
+    const section = (t.artifactType === "應用程式" || t.nodePath.includes("FreqAp")) ? "應用程式" : "表單";
+    return path.join(this.projectsRoot, t.project, section, t.nodePath, subfolder, filename);
   }
 
   /** 返回 sync_log 中使用的 key */
   syncLogKey(t: UriParseResult): string {
-    return `${t.artifactType}/${t.nodePath}/${t.hook}`;
+    const prefix = t.itemName ? `${t.itemName}$` : "";
+    return `${t.artifactType}/${t.nodePath}/${prefix}${t.hook}`;
   }
 
   // ── 文件读写 ─────────────────────────────────────────────────────────────────
@@ -127,7 +162,7 @@ export class ShadowFS {
 
   /** 读取专案的 sync_log.json，不存在时返回空对象 */
   async readSyncLog(project: string): Promise<SyncLog> {
-    const logPath = path.join(this.projectsRoot, project, ".mcp_metadata", "sync_log.json");
+    const logPath = path.join(this.getProjectRoot(project), ".mcp_metadata", "sync_log.json");
     try {
       const content = await fs.readFile(logPath, "utf-8");
       return JSON.parse(content);
@@ -139,7 +174,7 @@ export class ShadowFS {
   /** 原子更新 sync_log.json 中的单条记录（使用 atomicWriteJson） */
   async updateSyncLog(t: UriParseResult, entry: SyncLogEntry): Promise<void> {
     const logPath = path.join(
-      this.projectsRoot, t.project, ".mcp_metadata", "sync_log.json"
+      this.getProjectRoot(t.project), ".mcp_metadata", "sync_log.json"
     );
     // 读-改-原子写：必须用 atomicWriteJson，禁止直接 fs.writeFile
     let log: SyncLog = {};
@@ -160,7 +195,7 @@ export class ShadowFS {
   /** 获取 Source Map 的存档路径（供 parseRhinoError 使用） */
   sourceMapPath(t: UriParseResult): string {
     return path.join(
-      this.projectsRoot, t.project, ".mcp_metadata", "sourcemaps",
+      this.getProjectRoot(t.project), ".mcp_metadata", "sourcemaps",
       `${t.nodePath.replace(/\//g, "_")}_${t.hook}.js.map`
     );
   }
@@ -168,7 +203,7 @@ export class ShadowFS {
   /** 存档 test_rhino_code 的执行结果 */
   async writeTestResult(t: UriParseResult, result: object): Promise<void> {
     const resPath = path.join(
-      this.projectsRoot, t.project, ".mcp_metadata", "test_results",
+      this.getProjectRoot(t.project), ".mcp_metadata", "test_results",
       `${t.nodePath.replace(/\//g, "_")}_${t.hook}.test.json`
     );
     await fs.mkdir(path.dirname(resPath), { recursive: true });

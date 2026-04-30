@@ -21,27 +21,55 @@ const URI_SCHEME = "mcp://pde-scripts";
 
 /**
  * 解析虚拟 URI 为结构化对象
- * @throws Error URI 格式无效时抛出
  */
 export function parseResourceUri(uri: string): UriParseResult {
-  // URI 格式：mcp://pde-scripts/{project}/{artifactType}/{nodePath}/{hook}.js
-  // nodePath 可以包含多层，例如 ProcessA/NodeB
+  return parseLibraryUri(uri) || parseProjectUri(uri);
+}
+
+function parseLibraryUri(uri: string): UriParseResult | null {
+  // 匹配全局 Library: mcp://pde-scripts/library/{fullPath}.js
+  // 例如：mcp://pde-scripts/library/com/carrefour/sup/ReasonManager.js
+  const match = uri.match(
+    /^mcp:\/\/pde-scripts\/library\/(.+)\/([^/]+?)(?:\.js)?$/
+  );
+  if (!match) return null;
+
+  const [, packagePath, className] = match.map(decodeURIComponent);
+  return {
+    project: "library",
+    artifactType: "AF_ScriptLibrary",
+    nodePath: packagePath.replace(/\//g, "."), // 转为包名 com.carrefour.sup
+    hook: className,                           // ReasonManager
+  };
+}
+
+function parseProjectUri(uri: string): UriParseResult {
+  // 匹配常规 Project Artifact: mcp://pde-scripts/{project}/{artifactType}/{nodePath}/{hook}.js
   const match = uri.match(
     /^mcp:\/\/pde-scripts\/([^/]+)\/([^/]+)\/(.+)\/([^/]+?)(?:\.js)?$/
   );
-  if (!match) {
-    throw new Error(
-      `无效的 Resource URI: ${uri}\n` +
-      `期望格式：mcp://pde-scripts/{project}/{表單|流程關卡|應用程式}/{nodePath}/{hook}.js`
-    );
+  if (match) {
+    const [, project, artifactType, nodePath, rawHook] = match.map(decodeURIComponent);
+    let itemName: string | undefined;
+    let hook = rawHook;
+
+    // 强健解析：支持 $ (新规范) 或 . (旧数据)
+    if ((artifactType === "表單" || artifactType === "應用程式") && (rawHook.includes("$") || rawHook.includes("."))) {
+      const separator = rawHook.includes("$") ? "$" : ".";
+      const parts = rawHook.split(separator);
+      itemName = parts[0];
+      hook = parts[1];
+    }
+
+    return { project, artifactType, nodePath, itemName, hook };
   }
-  const [, project, artifactType, nodePath, hook] = match.map(decodeURIComponent);
-  return {
-    project,
-    artifactType,
-    nodePath,
-    hook,
-  };
+
+  throw new Error(
+    `无效的 Resource URI: ${uri}\n` +
+    `期望格式：\n` +
+    `  - 專案：mcp://pde-scripts/{project}/{表單|流程關卡|應用程式}/{nodePath}/{hook}.js\n` +
+    `  - 函式庫：mcp://pde-scripts/library/{package/path}/{ClassName}.js`
+  );
 }
 
 // ─── Resource 注册 ────────────────────────────────────────────────────────────
@@ -202,9 +230,10 @@ function flattenProjectToListings(
       for (const hook in item.events) {
         const code = item.events[hook];
         if (code && typeof code === "string" && code.trim().length > 0) {
+          const hookKey = `${item.name}$${hook}`;
           listings.push({
-            uri: buildUri(type, nodePath, hook),
-            summary: getSummary(type, nodePath, hook),
+            uri: buildUri(type, nodePath, hookKey),
+            summary: getSummary(type, nodePath, hookKey),
           });
         }
       }

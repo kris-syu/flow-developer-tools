@@ -1,5 +1,5 @@
 ---
-name: mcp_toolchain_standards
+name: toolchain_standards
 description: Expert skill for efficiently interacting with the Agentflow MCP toolchain (agentflow-mcp). Use this skill when managing the project lifecycle, performing synchronization, or configuring the development environment. It defines the "AI-Native" way to perform operations, prioritizing token efficiency, structured output, and atomic state transitions between the local workspace and the PDE/PASE engine. Trigger this when a task involves "MCP tool", "Toolchain standards", "Sync logic", "Token optimization", or "PDE Bridge".
 ---
 
@@ -18,7 +18,6 @@ The `agentflow-mcp` server is the primary interface between the AI and the Agent
 ### Physical Project Scaffolding
 - **`pull_project`**: Use this to download a project from PDE into the local `./projects` directory.
 - **ES6 Source Protection**: `pull_project` will **never** overwrite a matching ES6 file. It only pulls missed files or overwrites untracked ones.
-- **`export_project`**: Use this to generate a `.prj` binary package for backups.
 
 ### Token Optimization (AI Interaction)
 - **Structured Output**: Favor JSON or YAML output over verbose plain text.
@@ -35,10 +34,10 @@ The `agentflow-mcp` server is the primary interface between the AI and the Agent
 
 ## What Good Looks Like
 - **Atomic Sync**: Local state and PDE state are always in harmony after a `push_to_pde`.
-- **Minimal Context Usage**: The agent performs deep exploration using specialized resources (`mcp://pde-doc/...`) rather than bulk-reading thousands of lines.
+- **Minimal Context Usage**: The agent performs deep exploration using specialized documentation tools (`inspect_doc`) rather than bulk-reading thousands of lines.
 - **High-Fidelity Feedback**: Error reports include Source Map references to the original ES6+ source code.
 
 ## Agent Usage
-- **Self-Correction**: If you find yourself guessing method signatures, stop and call `search_pase_docs` or `search_wfci_docs`.
-- **Pre-emptive Verification**: Always suggest `test_rhino_code` before committing a push to a production-like environment.
-- **Rebuild Awareness**: If an MCP tool returns an error related to its schema, suggest `mcp_rebuild_server` to refresh the tool definitions.
+- **Self-Correction**: If you find yourself guessing method signatures, stop and call `search_docs`.
+- **Pre-emptive Verification**: Always suggest `execute_pase_script` before committing a push to a production-like environment.
+- **Rebuild Awareness**: If an MCP tool returns an error related to its schema, suggest `rebuild_server` to refresh the tool definitions.

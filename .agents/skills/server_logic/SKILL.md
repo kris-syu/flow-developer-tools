@@ -1,15 +1,15 @@
 ---
 name: server_logic
-description: Expert skill for developing server-side logic (PASE) within Agentflow BPM process engine. Use this skill when modifying script hooks for Process Nodes (Pro_GenInf), Approval Nodes (Sign_GenInf), or Application Nodes (Iap_GenInf). It covers high-fidelity data access patterns via ServerAPI and MyTask context, database interaction standards, and runtime cache management. Trigger this when a task involves "PASE", "ServerAPI", "Process Hook", "Node Action", or "Server-side script".
+description: Expert skill for developing PASE (Server Engine) logic within Agentflow BPM process engine. Use this skill when modifying script hooks for Process Nodes (Pro_GenInf), Approval Nodes (Sign_GenInf), or Application Nodes (Iap_GenInf). It covers high-fidelity data access patterns via ServerAPI and MyTask context. All Node-level actions (Action, Pre/PostAction) reside here. Supports loadLibrary. Trigger this when a task involves "PASE", "ServerAPI", "Process Hook", "Node Action", or "PASE script".
 ---
 
-# Agentflow Server Logic (PASE)
+# Agentflow PASE (Server Engine) Logic
 
 ## Usage
-Server-side scripts execute within the PASE (Process Application Server Engine). They are triggered by process lifecycle events (PreAction, Action, PostAction) and have access to the full Java-based Server API.
+PASE scripts execute within the PASE (Process Application Server Engine). They are triggered by process lifecycle events (PreAction, Action, PostAction) and handle node state transitions. They have access to the Java-based Server API and support loadLibrary.
 
 ## Core Objects
-- **`Server`** (`pe.pase.ServerAPI`): The primary entry point for all server-side operations (queries, updates, logging).
+- **`Server`** (`pe.pase.ServerAPI`): The primary entry point for all PASE operations (queries, updates, logging).
 - **`MyTask`** (`pe.pase.Task`): The current execution context, providing access to the TaskInstance, ProcessInstance, and the underlying ArtInstance (form data).
 - **`CONTEXT`**: A unified wrapper (if loaded via `com.flowring.shenzhen.Context`) for cross-environment compatibility.
 
@@ -60,6 +60,6 @@ var results = db.query("SELECT Name FROM Mem_GenInf WHERE MemID=?", [memID]);
 - **Performance**: Heavy loops or complex calculations are optimized or moved to background jobs if possible.
 
 ## Agent Usage
-- **Verification**: Use `test_rhino_code` to verify server logic. Ensure `mockDataMap` reflects the expected state of the form.
+- **Verification**: Use `execute_pase_script` (target: pase) to verify PASE logic.
 - **Post-Sync**: Inform the user and trigger `clear_cache(target: "pase")` after pushing changes to global server properties or global libraries.
-- **Diagnostics**: Use `mcp://pde-context/<prjId>` to verify that the node ID and Hook type (Pre/Post) match the intended logic location.
+- **Diagnostics**: Use `inspect_artifact` to verify node properties and logic locations.
