@@ -221,6 +221,7 @@ export function buildAllInOneJS(prjQuery: string): string {
 
       var aData = { 
         postJavaScript: (typeof a.getPostJavaScript === "function") ? String(a.getPostJavaScript() || "") : "", 
+        items: [], states: [], events: {}
       };
       
       // 提取 Artifact 级别的事件
