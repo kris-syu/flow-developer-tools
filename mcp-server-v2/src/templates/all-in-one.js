@@ -1,0 +1,288 @@
+/**
+ * all-in-one.js — PDE 项目全量拉取模板
+ *
+ * 占位符：
+ *   {{PROJECT_QUERY}} — 项目名称或 ID
+ */
+
+(function (prjIDOrName) {
+  try {
+    var F = pde, M = F.getModel(), PL = M.getProjectElmList();
+    var pm = null, PE = null;
+    for (var i = 0; i < PL.size(); i++) {
+      var p = PL.get(i);
+      if (p.getID().equals(prjIDOrName) || p.getName().equals(prjIDOrName)) {
+        PE = p; pm = M.getProjectModel(p.getID(), true); break;
+      }
+    }
+    if (!pm) return JSON.stringify({ error: "Project not found: " + prjIDOrName });
+
+    var res = {
+      info: { id: String(PE.getID()), name: String(PE.getName()) },
+      nodes: [],
+      processes: {},
+      forms: {},
+      topology: []
+    };
+
+    var getTable = function(t) {
+      if (t == "IntegratedAuthorizationProcess" || t == "IapProcess") return "Iap_GenInf";
+      if (t == "Countersign" || t == "SignProcess" || t == "Sign_GenInf") return "Sign_GenInf";
+      if (t == "CreateProcess" || t == "CallProcess") return "CreatePro_GenInf";
+      if (t == "MultiFunction" || t == "MfpProcess") return "Mfp_GenInf";
+      if (t == "Process" || t == "Pro_GenInf") return "Pro_GenInf";
+      if (t == "WebServicesProcess") return "WSR_GenInf";
+      if (t == "GatherProcess") return "GPro_GenInf";
+      if (t == "DBAdapterProcess") return "DBA_GenInf";
+      return t + "_GenInf";
+    };
+
+    var allProcs = [];
+    var addL = function(l) { if (l) { for (var j=0; j<l.size(); j++) allProcs.push(l.get(j)); } };
+    addL(typeof pm.getAllProcess === "function" ? pm.getAllProcess() : pm.getProElmList());
+    addL(typeof pm.getAllCountersign === "function" ? pm.getAllCountersign() : pm.getCountersignList());
+    addL(typeof pm.getAllIntegratedAuthorizationProcess === "function" ? pm.getAllIntegratedAuthorizationProcess() : pm.getIntegratedAuthorizationProcessList());
+    addL(typeof pm.getAllCreateProcess === "function" ? pm.getAllCreateProcess() : pm.getCreateProcessList());
+    addL(typeof pm.getAllCallProcess === "function" ? pm.getAllCallProcess() : null);
+    addL(typeof pm.getAllWebServicesProcess === "function" ? pm.getAllWebServicesProcess() : pm.getWebServicesProcessList());
+    addL(typeof pm.getAllGatherProcess === "function" ? pm.getAllGatherProcess() : pm.getGatherProcessList());
+    addL(typeof pm.getAllDBAdapterProcess === "function" ? pm.getAllDBAdapterProcess() : pm.getDBAdapterProcessList());
+    addL(typeof pm.getAllMfpProcess === "function" ? pm.getAllMfpProcess() : (typeof pm.getMfpProcessList === "function" ? pm.getMfpProcessList() : null));
+
+    // 1. 流程节点遍历
+    for (var i = 0; i < allProcs.length; i++) {
+      var p = allProcs[i];
+      var pID = String(p.getID());
+      var nt = String(p.getClass().getSimpleName().replace("My", ""));
+      if (nt === "IntegratedAuthorizationProcess") nt = "IapProcess";
+      if (nt === "Countersign") nt = "SignProcess";
+      if (nt === "CreateProcess") nt = "CallProcess";
+      
+      var tbl = getTable(nt);
+      var isAuto = (typeof p.getAutoExec === "function") ? (String(p.getAutoExec()) === "true") : false;
+      var isSign = (typeof p.isProSign === "function") ? p.isProSign() : false;
+      var policy = (typeof p.getRoleAssignPolicy === "function") ? String(p.getRoleAssignPolicy() || "") : "";
+      
+      res.nodes.push({
+        id: pID, name: String(p.getName()),
+        parentID: (typeof p.getParentID === "function") ? String(p.getParentID() || "ROOT") : "ROOT",
+        type: nt, table: tbl,
+        auto_exec: isAuto, pro_sign: isSign, assign_policy: policy
+      });
+      
+      res.processes[pID] = {
+        preAction:          (typeof p.getPreAction === "function")          ? String(p.getPreAction() || "")          : "",
+        postAction:         (typeof p.getPostAction === "function")         ? String(p.getPostAction() || "")         : "",
+        autoAction:         (typeof p.getAction === "function")             ? String(p.getAction() || "")             : "",
+        timeoutAction:      (typeof p.getTimeoutAction === "function")      ? String(p.getTimeoutAction() || "")      : "",
+        dispatchAction:     (typeof p.getDispatchAction === "function")     ? String(p.getDispatchAction() || "")     : "",
+        endConditionScript: (typeof p.getEndConditionScript === "function") ? String(p.getEndConditionScript() || "") : "",
+        is_auto: isAuto
+      };
+      if (tbl === "Iap_GenInf") {
+          if (typeof p.getStartAction === "function") res.processes[pID].startAction = String(p.getStartAction() || "");
+          if (typeof p.getEndAction === "function") res.processes[pID].endAction = String(p.getEndAction() || "");
+      }
+    }
+
+    // 2. 表单/应用程式遍历
+    var GHOST_ITEMS = { "FormLayerPane": true, "Form": true, "FormPanel": true };
+    var it = pm.getArtifactMap().values().iterator();
+    while (it.hasNext()) {
+      var a = it.next();
+      var aID = String(a.getID());
+      res.nodes.push({
+        id: aID, name: String(a.getName()),
+        parentID: (typeof a.getParentID === "function") ? String(a.getParentID() || PE.getID()) : String(PE.getID()),
+        type: "Art", table: "Art_GenInf"
+      });
+
+      var aData = { 
+        postJavaScript: (typeof a.getPostJavaScript === "function") ? String(a.getPostJavaScript() || "") : "", 
+        items: [], states: [], events: {}
+      };
+
+      // Artifact 层级钩子
+      var aProps = (typeof a.getProperties === "function") ? a.getProperties() : null;
+      if (aProps) {
+        var aXml = String(aProps.getProperty("flowScript") || "");
+        if (aXml.indexOf("<Method") !== -1) {
+          var esBlocks = aXml.split("<EventSet");
+          for (var k = 1; k < esBlocks.length; k++) {
+            var block = esBlocks[k].split("</EventSet>")[0];
+            var evMatch = block.match(/name="([^"]+)"/);
+            if (!evMatch) continue;
+            var evName = evMatch[1];
+            var mBlocks = block.split("<Method");
+            for (var m = 1; m < mBlocks.length; m++) {
+              var mBlock = mBlocks[m].split("</Method>")[0];
+              var mNameMatch = mBlock.match(/name="([^"]+)"/);
+              var mName = mNameMatch ? mNameMatch[1] : evName;
+              var contentIdx = mBlock.indexOf(">");
+              if (contentIdx !== -1) {
+                var content = mBlock.substring(contentIdx + 1);
+                try {
+                  var decoded = new java.lang.String(java.util.Base64.getMimeDecoder().decode(content), "UTF-8");
+                  // 表单层钩子直接用钩子名
+                  var hookKey = (evName === "action" || evName === "dispatchAction") ? mName : evName;
+                  aData.events[hookKey] = String(decoded);
+                } catch(e) {}
+              }
+            }
+          }
+        }
+        // 表单层 Rhino 库
+        var libScript = String(aProps.getProperty("UTF-8action") || aProps.getProperty("action") || "");
+        if (libScript.trim()) aData.events["library"] = libScript;
+        
+        // 表单层 Browser 钩子
+        var browserHooks = ["onLoad", "onUnload", "postJavaScript"];
+        for (var bh = 0; bh < browserHooks.length; bh++) {
+            var val = String(aProps.getProperty(browserHooks[bh]) || "");
+            if (val.trim()) aData.events[browserHooks[bh]] = val;
+        }
+      }
+
+      // 组件遍历
+      var itms = a.getArtFormItemList();
+      for (var j = 0; j < itms.size(); j++) {
+        var itm = itms.get(j);
+        var props = itm.getProperties();
+        var itemName = String(itm.getName());
+        if (GHOST_ITEMS[itemName]) continue;
+
+        var bounds = String(props.getProperty("bounds") || "0,0,0,0").split(",");
+        var text = String(props.getProperty("UTF-8text") || props.getProperty("text") || "");
+        var dbType = String(props.getProperty("dbtype") || "");
+        var dbSize = String(props.getProperty("dbsize") || "");
+        var realType = String(props.getProperty("type") || String(itm.getClass().getSimpleName()).replace("My", ""));
+        if (realType.indexOf("fcomponent.") === 0) realType = realType.substring(11);
+
+        var itemData = {
+          id: String(itm.getID()), 
+          name: itemName,
+          text: text,
+          type: realType,
+          db_info: dbType + (dbSize ? "(" + dbSize + ")" : ""),
+          x: parseInt(bounds[0] || "0"), y: parseInt(bounds[1] || "0"), 
+          width: parseInt(bounds[2] || "0"), height: parseInt(bounds[3] || "0"),
+          row: Number(props.getProperty("row") || 0),
+          col: Number(props.getProperty("col") || 0),
+          taborder: Number(props.getProperty("taborder") || -1),
+          component: (typeof itm.getComponent === "function") ? String(itm.getComponent() || "") : String(props.getProperty("component") || ""),
+          events: {}
+        };
+
+        // 组件事件遍历
+        // 1. Browser 事件 (on*)
+        var keys = props.propertyNames();
+        while (keys.hasMoreElements()) {
+          var k = String(keys.nextElement());
+          if (k.indexOf("on") === 0 && !/Order$/.test(k)) {
+            var val = String(props.getProperty(k) || "");
+            if (val.trim()) {
+              itemData.events[itemName + "$" + k] = val;
+            }
+          }
+        }
+        
+        // 2. Rhino 事件 (XML)
+        var xml = String(props.getProperty("flowScript") || "");
+        if (xml.indexOf("<Method") !== -1) {
+          var esBlocks = xml.split("<EventSet");
+          for (var k = 1; k < esBlocks.length; k++) {
+            var block = esBlocks[k].split("</EventSet>")[0];
+            var evMatch = block.match(/name="([^"]+)"/);
+            if (!evMatch) continue;
+            var evName = evMatch[1];
+            var mBlocks = block.split("<Method");
+            for (var m = 1; m < mBlocks.length; m++) {
+              var mBlock = mBlocks[m].split("</Method>")[0];
+              var mNameMatch = mBlock.match(/name="([^"]+)"/);
+              var mName = mNameMatch ? mNameMatch[1] : evName;
+              var contentIdx = mBlock.indexOf(">");
+              if (contentIdx !== -1) {
+                var content = mBlock.substring(contentIdx + 1);
+                try {
+                  var decoded = new java.lang.String(java.util.Base64.getMimeDecoder().decode(content), "UTF-8");
+                  var finalEventName = (evName === "action" || evName === "dispatchAction") ? mName : evName;
+                  itemData.events[itemName + "$" + finalEventName] = String(decoded);
+                } catch(e) {}
+              }
+            }
+          }
+        }
+        
+        // 3. Table Column Extraction
+        if (realType.indexOf("Table") !== -1 || realType.indexOf("Grid") !== -1) {
+            var colStr = String(props.getProperty("UTF-8column") || props.getProperty("column") || "");
+            var dbStr = String(props.getProperty("columnDB") || "");
+            if (colStr) {
+                var cols = colStr.split(";");
+                var dbs = dbStr.split(";");
+                itemData.columns = [];
+                for (var k = 0; k < cols.length; k++) {
+                    var cParts = cols[k].split(",");
+                    if (cParts.length >= 2) {
+                        var dbParts = (dbs[k] || "").split(",");
+                        itemData.columns.push({
+                            id: cParts[0],
+                            name: cParts[1],
+                            type: cParts[5] || "String",
+                            db_info: dbParts.join("(") + (dbParts.length > 1 ? ")" : "")
+                        });
+                    }
+                }
+            }
+        }
+        aData.items.push(itemData);
+      }
+      res.forms[aID] = aData;
+    }
+
+    // 3. 拓扑遍历 (略，参考 v1)
+    var resolveLabel = function(condID, isStart) {
+      if (!condID) return isStart ? "Initialization" : "AUTO";
+      var cond = pm.getCondTerm(condID);
+      if (!cond) return isStart ? "Initialization" : "AUTO";
+      var states = cond.getArtStateIDList();
+      if (states && states.size() > 0) {
+        var sID = states.get(0);
+        if (typeof pm.getArtStateName === "function") {
+           var name = pm.getArtStateName(sID);
+           if (name) return String(name);
+        }
+        var aID = "ART" + sID.substring(3);
+        var art = pm.getArtifactMap().get(aID);
+        if (art) {
+          var state = art.getArtState(sID);
+          if (state) return String(state.getName() || "AUTO");
+        }
+      }
+      if (typeof cond.getName === "function") {
+         var n = cond.getName();
+         if (n && n !== "null") return String(n);
+      }
+      return isStart ? "Initialization" : "AUTO";
+    };
+
+    var links = [];
+    if (typeof pm.getFlowLinkList === 'function' && pm.getFlowLinkList()) {
+      var fl = pm.getFlowLinkList();
+      for (var i = 0; i < fl.size(); i++) {
+        var l = fl.get(i);
+        var condID = (typeof l.getCojID === 'function') ? String(l.getCojID() || "") : "";
+        links.push({ 
+          from: String(l.getFromID()), to: String(l.getToID()), 
+          label: resolveLabel(condID, false), 
+          coj: condID
+        });
+      }
+    }
+    res.topology = links;
+
+    return JSON.stringify(res);
+  } catch (e) {
+    return JSON.stringify({ error: String(e.message), stack: String(e.stack || "") });
+  }
+})("{{PROJECT_QUERY}}");
