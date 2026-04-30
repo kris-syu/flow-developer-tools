@@ -5,17 +5,73 @@
 
 本文档整理了华苓 Agentflow / Uniportal 相关的一切架构定义、术语缩写与产品设计范式。任何接手本系统分析或辅助开发的 AI 必须以此文档为先验认知依据，**不要再向开发者询问以下常识性问题**。
 
+### 📌 辅助架构文档 (Extended Guides)
+- [Agentflow 核心 SOP (AI_DEVELOPER_SOP.md)](AI_DEVELOPER_SOP.md)
+- [现代架构模式指南 (SHARED_LIBRARIES/ARCHITECTURAL_PATTERNS.md)](project_notes/SHARED_LIBRARIES/ARCHITECTURAL_PATTERNS.md)
+- [零售业务领域知识库 (DOMAIN_KNOWLEDGE_RETAIL.md)](project_notes/DOMAIN_KNOWLEDGE_RETAIL.md)
+- [DB_JS 深度指南 (SHARED_LIBRARIES/DB_JS.md)](project_notes/SHARED_LIBRARIES/DB_JS.md)
+
 ---
 
-## 1. 系统核心组件与缩写
+## 0. 工作區核心架構：專案與函式庫隔離 (Isolation Architecture)
 
-| 缩写 | 全称 | 说明 |
-| :--- | :--- | :--- |
-| **PDE** | Process Definition Environment | 流程定义客户端（Java/Swing 内部界面）。是建立流程图、配置栏位、定义 Action 代码的源头。只能手动操作，不可自动化回写表单结构。 |
-| **PASE** | Process Automation Server Engine | 流程自动化服务器核心（后端）。修改数据库内容后，必须执行 `clearcache` 通知，否则 Rhino 引擎仍使用缓存旧逻辑。 |
-| **WebAgenda / Tomcat** | — | 客户端使用的前端用户接取平台（审批中心）。 |
-| **Rhino 环境** | Server-side | 运行在 Tomcat/Server。拥有 PASE API（`Form`, `Server`, `Database`）。 |
-| **Browser 环境** | Client-side | 运行在用户浏览器。使用 `DynamicForm` 对象访问数据，无 `Form` 对象。 |
+### 0.1 雙軌並行目錄
+在 Agentflow AI 原生開發工作區中，代碼被嚴格劃分為兩大獨立實體：
+
+1.  **業務專案 (Business Projects)**
+    - **本地路徑**：`/projects/{ProjectName}/`
+    - **URI 路由**：`mcp://pde-scripts/{ProjectName}/{ArtifactType}/{NodePath}/{Hook}.js`
+    - **職責**：存放特定業務流程、表單元件的私有邏輯。
+    - **同步**：使用 `pull_project` 和 `push_to_pde`。
+
+2.  **全局函式庫 (Global Libraries)**
+    - **本地路徑**：`/library/{package/path}/{ClassName}.js`
+    - **URI 路由**：`mcp://pde-scripts/library/{package/path}/{ClassName}.js`
+    - **職責**：存放跨專案共享的通用 Logic、工具類、Polyfills。
+    - **同步**：`library` 在 MCP 內部被視為一個**平級的、固定名稱為 `library` 的虛擬專案**。
+
+### 0.2 開發治理原則
+- **下沉原則**：凡是具備通用價值的邏輯，必須從專案腳本中“下沉”到 `library/`。
+- **引用規範**：專案腳本通過 `loadLibrary("package.path.ClassName")` 引用庫。
+- **路由嚴謹性**：推送到庫時，`resourceUri` 的專案名部分必須強制使用小寫的 `library`。
+
+---
+
+### 1.1 原生运行环境 (Standard Agentflow Runtime)
+**这是生产脚本的 SSOT。** 脚本在 PDE 保存后，由系统原生注入。
+
+| 环境层级 | 原始 Java 接口/类 | 自动注入变量名 | 类型 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Web (Tomcat)** | `pe.pase.FormAPI` | **`Form`** | Interface | 表单、元件 Action 核心接口。 |
+| **Web (Tomcat)** | `pe.pase.ClientAPI` | **`Client`** | Interface | 客户端接口（注：原生注入通常仅限特定 Hook）。 |
+| **Server (PASE)** | `pase.server.ServerAPI` | **`Server`** | Interface | 节点逻辑核心接口。 |
+| **Server (PASE)** | `pe.pase.Task` | **`MyTask`** | **Class** | 当前执行的任务上下文对象。 |
+
+### 1.2 MCP 测试增强环境 (MCP Execution Context)
+**仅在 `execute_pde_script` 或 `execute_pase_script` 工具中可用。** 用于辅助探测与验证。**严禁**出现在生产脚本中。
+
+| 环境层级 | 自动注入变量名 | 原始 Java 类型 | 注入来源 | 说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Web (Tomcat)** | **`WFCI`** | `si.appagent.DefaultWFCI` | `mcp-spy` | 真实的系统命令接口，用于越权探测。 |
+| **Web (Tomcat)** | **`Client`** | `com.flowring.util.User.Client`| `mcp-spy` | 强制从当前 Session 抓取的真实客户端实例。 |
+| **PDE (IDE)** | **`pde`** | `pde.PDEFrame` | `mcp-spy` | 真实的 PDE 窗口句柄，用于 UI 自动化。 |
+| **公共** | **`out`** | `java.io.PrintStream` | `mcp-spy` | 被劫持的 `System.out`，用于日志回传。 |
+
+> [!CAUTION]
+> **代码隔离警告**：
+> 在编写 `projects/` 下的业务脚本时，只能使用 **1.1 节** 中的原生变量。
+> 如果在生产代码中使用 `WFCI` 或 `pde`，将导致生产环境发生 `ReferenceError`。
+
+> [!IMPORTANT]
+> **Form.getComponent(name) 必读**：
+> - `name` 参数必须是组件的 **Access Name** (逻辑名称，如 `btnSave`, `tblReason`)。
+> - **严禁** 使用 `ITEM4`, `TextField1` 等物理 ID 或默认 ID。
+> - 命名来源：请查阅表单目录下的 `fields.yaml`。
+
+> [!CAUTION]
+> **API 隔离红线**：
+> - **Browser 端** 没有任何业务 API（无 `Form`, `Client`, `Server`）。
+> - **WFCI Doc** 仅供 Java 定制开发参考，**Rhino 开发必须以 PASE Doc 为准**。
 
 ---
 
@@ -44,8 +100,17 @@ Agentflow 是重度依赖数据库储存图形界面定义和业务脚本的图�
 | `Iap_GenInf` (IAP) | 智慧签核 | 更复杂的签核节点。含 `StartAction`/`PreAction`/`DispatchAction`/`PostAction`/`EndAction` 等。 |
 | `Mfp_GenInf` (MFP) | 多功能节点 | 聚合不同状态与流程动作的复合节点。 |
 | `Art_GenInf` + `ART*_Form` | 表单定义 | 表单模板主数据。**极度特化的复合 Property 结构，禁止自动回写。** |
-| `Freqap` | 应用程序 | 不绑定特定流程、直接被用户启动的独立表单/App。通过 `ArtID` 关联实际表单定义。 |
+| `Freqap` | 应用程序 (MFP) | 不绑定特定流程、直接由用户启动的独立表单。**技术上与表单完全相同**，但在代码执行时无 `Task` 对象。 |
 | `AF_ScriptLibrary` | 函式库 | 全局公用工具脚本/类库，映射至本地 `library/` 目录。 |
+
+---
+
+## 2. 浏览器端进阶对象 (Undocumented Hacks)
+
+虽然 **Browser (Client Page)** 端在官方层面上没有披露任何业务 API，但在实际探测中可以使用以下隐藏对象：
+
+- **`DynamicForm`**：浏览器端表单对象。非产品公开 API，属于进阶 Hack 用法。可用于在浏览器端直接获取/设置组件状态，但由于无官方文档支持，使用时需实地探测其成员。
+- **`onLoad` / `postJavaScript`**：严格运行在浏览器沙箱中。**严禁调用 `Form` (FormAPI) 或 `Client` (ClientAPI)**，主要用于 DOM 操作、CSS 注入或第三方 JS 插件集成。
 | `AF_ScriptForder` | 函式库文件夹 | 函式库的层级目录结构。 |
 
 ### 2.2 拓扑与状态相关表
@@ -94,16 +159,15 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 | 维度 | Rhino 环境 | Browser 环境 |
 | :--- | :--- | :--- |
 | **宿主** | Tomcat / PASE Server | 用户浏览器 (Chrome/Edge/...) |
-| **可用对象** | `Form`, `Server`, `Database`, `SessionConnection`, `java.*` | `DynamicForm`, `window`, `document`, `jQuery` |
+| **可用对象** | `Form`, `Server`, `Client`, `WFCI`, `Database`, `java.*` | `DynamicForm`, `window`, `document`, `jQuery` |
 | **典型钩子** | `openFormAction`, `ActionPerform` (Rhino) | `onLoad`, `onclick`, `onchange` (Browser) |
-| **数据能力** | **读写数据库** | **UI 交互与临时数据修改** |
+| **数据能力** | **读写数据库、调用真实 API** | **UI 交互与临时数据修改** |
 
-### 4.2 数据交互模型
-1. **加载过程**：
-   - 用户打开表单 -> 触发 `openFormAction` (Rhino) -> 通过 `Form.setAppValue` 预设值 -> 服务器下发 HTML。
-   - 浏览器接收 HTML -> 渲染 UI -> 触发 `onLoad` (Browser)。
-2. **提交过程**：
-   - 用户点击按钮 -> 触发 `onclick` (Browser) -> 发起提交请求 -> 服务器触发按钮的 `ActionPerform` (Rhino) -> 通过 `Form.getAppValue` 获取数据并执行数据库持久化。
+### 4.2 高保真验证模型 (Zero-Mock Model)
+自 2026-04-30 起，所有脚本验证必须弃用 Mock，直接在真实环境中运行：
+1. **本地开发**：在本地编写 ES6 代码。
+2. **安全推送**：严禁绕过 `push_to_pde` 使用直接 SQL 或手动 `update_property` 修改 `flowScript` XML 的方式修改脚本设置。
+3. **真实反馈**：`execute_script` 劫持目标进程的 `System.out` 并回传真实的 Java API 执行结果。
 
 ---
 
@@ -202,7 +266,7 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 ### 6.2 组件属性修改安全协议 (Safety-First Protocol)
 
-在通过 MCP 修改元件属性（`update_component_property`）时，必须遵循以下安全等级划分：
+在通过 MCP 修改元件属性（`update_property`）时，必须遵循以下安全等级划分：
 
 | 等级 | 示例属性 | 行为准则 |
 | :--- | :--- | :--- |
@@ -238,13 +302,30 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 ---
 
-## 5. 本地开发工具架构 (Modern MCP Ecosystem)
+## 5. 本地开发工具架构 (MCP v2 Ecosystem)
 
-### 5.1 核心同步机制 (必读)
+自 v2.0 起，MCP Server 拆分为三个专业化服务，通过 `agentflow-dev` MCP 引擎提供原子化能力：
+
+### 5.1 专业化服务器集群
+1. **Agentflow-Dev (`dev-server`)**
+   - **职责**：项目生命周期管理、本地 ShadowFS 同步、命名规范强制执行。
+   - **核心工具**：`pull_project`, `push_to_pde`, `create_script`, `list_projects`, `inspect_artifact`, `update_property` (SAFE 属性)。
+2. **Agentflow-Runtime (`runtime-server`)**
+   - **职责**：生产/测试环境执行控制、SSO 认证生成、组织架构探测、SQL 审计。
+   - **核心工具**：`execute_pase_script`, `execute_pde_script`, `clear_cache`, `generate_sso_url`, `start_workflow`, `sql_query`, `search_org`。
+3. **Agentflow-Doc (`doc-server`)**
+   - **职责**：PASE/WFCI API 文档探测与搜索。
+   - **核心工具**：`search_docs`, `inspect_doc` (通过 `ns: pase|wfci` 路由)。
+
+### 5.2 核心同步与验证机制 (必读)
 
 - **项目物理化 (Bootstrap)**：使用 `pull_project` 将数据库专案全量落地为物理目录。
 - **推送代码回数据库**：使用 `push_to_pde` 工具，它会自动处理 Babel 降级、Shadow 存档及 Source Map 生成。
-- **运行时验证**：使用 `test_rhino_code` 工具，支持 Source Map 反溯及 DataMap 模拟。
+- **运行时验证 (High-Fidelity)**：使用 `execute_pase_script` 或 `execute_pde_script`，支持真实的 API 注入、Source Map 反溯及 Console 日志抓取。
+- **PDE UI 强制重载 (Force Refresh)**：
+    - **原理**：由于 PDE 使用 RMI 缓存，直接推送到数据库可能不会立即触发 UI 更新。
+    - **逻辑**：通过 `execute_pde_script` 脚本自动化操作 PDE 界面进行保存或刷新。
+    - **适用场景**：修改全局函式库（ScriptLibrary）或更新专案拓扑后。
 - **物理同步状态逻辑 (Sync Logic)**：
     - **ES6 优先保护**：`pull_project` 检测到本地文件已被 MCP 托管（在 `sync_log.json` 中）且内容同步时，**跳过**拉取。保留本地 ES6 源码作为单一真源。
     - **自动覆盖**：对于本地未托管的文件（即不在 `sync_log.json` 中），`pull_project` 会直接覆盖为 PDE 版本（产出为 ES3），将其纳入生命周期。
@@ -260,10 +341,19 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 > **物理布局详见 [README.md](README.md#目录结构) 中的目录树。**
 
 - **Project -> Directory**: 专案作为顶层目录，内含 `meta.yaml` 标识身份。
-- **Process -> [Flow]/[Sign]/...**: 节点按树形嵌套，使用前缀（如 `[Sign]`）帮助 AI 快速识别节点职责。
-- **Form -> Art_Name**: 表单目录存放字段定义的 `fields.yaml` 和脚本。
+- **寻址引擎 (Single Source of Truth)**:
+    - **唯一入口**：整个系统的寻址逻辑收拢于 MCP Server 的 `ShadowFS.uriToLocalPath` 方法。AI 严禁手写路径拼接逻辑。
+    - **强制工具**：所有脚本文件必须通过 `create_script` 创建，确保符合物理映射规范。
+- **Script Naming (Standard v3.0)**:
+    - **表单/应用程式**:
+        - 主事件 (`actionPerformed`) -> `组件名.js`
+        - 次要/浏览器事件 -> `组件名$事件名.js` (如 `btnSave$onClick.js`)
+        - **禁止**：严禁创建组件子目录，严禁使用点号 `.` 作为分隔符。
+    - **流程 (Process)**:
+        - 采用物理层级：`流程/流程名/节点名/事件名.js` (如 `entry.js`)。
+        - 流程节点不使用 `$` 符号，靠目录层级区分。
 - **Global Lib -> library/**: 映射 `AF_ScriptLibrary`。
-- **Project Notes -> project_notes/**: 手写文档区，确保同步操作（Pull/Push）不会覆盖人工记录的知识。
+- **Project Notes -> project_notes/**: 存放非同步的业务知识文档，确保 `pull_project` 不会覆盖人工记录。
 
 ### 5.3 防覆盖 MD5 状态缓存机制
 
@@ -434,7 +524,7 @@ Server.addExeLog("任务已执行");
 為防止 AI 助手因對 Agentflow 舊架構理解偏差而導致開發錯誤，必須嚴格遵守以下紅線：
 
 ### 10.1 文件權限與可寫性
-- **唯讀文件 (Read Only)**：`fields.yaml`、`states.yaml`、`topology.yaml`、`meta.yaml`。
+- **唯读文件 (Read Only)**：`fields.yaml`、`states.yaml`、`topology.yaml`、`meta.yaml`。
     - 這些文件是由 MCP 同步引擎生成的元數據鏡像，修改它們**不會**同步回數據庫。
     - **禁止修改座標/列定義**：即便 `fields.yaml` 中包含 `bounds` 和 `columns`，這些僅用於 AI 開發參考。
     - 結構性變更（如增加欄位、修改流程線、調整位置）必須在 **PDE (GUI)** 中手動完成，然後再重新拉取資源。
@@ -445,8 +535,8 @@ Server.addExeLog("任务已执行");
 - **解決關鍵字衝突**：面對 `delete` 或 `change` 等關鍵字方法，請使用 `obj["delete"]()` 語法。
 
 ### 10.3 環境狀態判別
-- 在執行 `push` 後，務必執行 `clear_cache [target: tomcat-form]` 以確保 Web 側看到最新邏輯。
-- 嚴禁在未執行 Resource URI 探測的情況下盲目推測節點 Action 內容。
+- 在执行 `push_to_pde` 后，务必执行 `clear_cache [target: tomcat-form]` 以确保 Web 侧看到最新逻辑。
+- 严禁在未执行 Resource URI 探测的情况下盲目推测节点 Action 内容。
 
 ---
  
@@ -473,6 +563,83 @@ Server.addExeLog("任务已执行");
  
  Agentflow Web 侧接收到 Key 后，会解密并校验 `action` 指定的资源是否在当前用户的权限范围内。
  
- ---
- 
- *本文档最后更新于 2026-04-25。*
+ ## 13. 函式库管理与信任层级 (Library Trust Hierarchy)
+
+### 13.1 核心开发哲学
+- **厚库薄节点 (Thick Lib, Thin Node)**: 
+  - 表单层 Action 可含业务代码，但需提取工具函数。
+  - 元件 Action 必须实现“代码下沉”，主体逻辑应全部位于函式库。
+
+### 13.2 函式库分类与引用 (Library Classification)
+
+| 术语 | 存储位置 | 引用语法 | 行为特征 |
+| :--- | :--- | :--- | :--- |
+| **全局函式庫 (ScriptLibrary)** | `AF_ScriptLibrary` (本地 `library/`) | `loadLibrary("com.pkg.Cls")` | 动态加载类/对象。推荐用于跨专案公用逻辑。 |
+| **表單庫 (Form Library)** | 表单内 ITEM 元件 (Artifact 内部) | `#include ItemName` | **代码胶水**：编译时将源码直接粘贴至引用处。仅限表单内引用。 |
+
+> [!IMPORTANT]
+> **严禁混用**：对 `library/` 下的文件必须使用 `loadLibrary`；对表单内其他脚本元件（如 `scripts`）的引用必须使用 `#include`。
+
+### 13.3 函式库信任分区 (Global ScriptLibrary)
+
+| 路径 (Package) | 信任等级 | 说明与规则 |
+| :--- | :--- | :--- |
+| **`com.flowring.shenzhen`** | **核心信任 (GOLD)** | 核心通用库（Context, DB, Lo 等）。 |
+| **`com.carrefour.pspo`** | **商品預購預售 (PSPO)** | 商品預購預售專案專用庫。 |
+| **`com.carrefour.ccfs`** | **客戶意見表 (CCFS)** | 客戶意見表專案專用庫。 |
+| **`com.carrefour.sup`** | **補點申請 (SUP)** | 補點申請專案專用庫。 |
+| **`com.flowring.PS`** | **遗留库 (LEGACY)** | 仅供参考，**严禁修改**。 |
+
+### 13.4 标杆专案代码库 (Trusted Project References)
+在编写逻辑前，必须优先查阅以下标杆专案中的实现模式（包名对应见上表）：
+1. **商品預購預售** (⚠️ 注意：不是“預購預售維護及排程”)
+2. **客戶意見表**
+3. **客戶意見表維護專案**
+4. **客戶意見表排程**
+5. **客戶意見分析報表**
+
+> [!TIP]
+> **开发习惯**：遇到 API 疑难杂症？先在上述专案中搜索对应的 Access Name 用法。
+
+### 13.4 黄金流式数据库接口 (Fluent DB API)
+在引用 `com.flowring.shenzhen.DB` 后，必须优先使用以下流式接口。这套接口比标准 Rhino API 更安全、更优雅。
+
+> [!IMPORTANT]
+> **深度参考**：关于 `DB.js` 的设计哲学、连接生命周期及隐藏陷阱，请务必阅读：[DB_JS.md](file:///Users/kristian/Developer/workspace/project_notes/SHARED_LIBRARIES/DB_JS.md)
+
+#### 1. 基础查询 (Read)
+使用 `once()` 可免去手动关闭连接的麻烦：
+```javascript
+var results = Database.once("AF40_MT")
+    .query("SELECT Name FROM User WHERE ID = ?", [userId])
+    .results(); // 此处自动执行并 close 连接
+```
+
+#### 2. 原子事务更新 (Write/Transaction)
+`update()` 接受交替的 SQL 和参数，执行成功自动 Commit，失败自动 Rollback：
+```javascript
+Database.once("AF40_MT")
+    .ifError(function(e, sql) { Lo.error("失敗: " + e.message); })
+    .update(
+        "DELETE FROM TableA WHERE ID = ?", [id],
+        "INSERT INTO TableB (Name) VALUES (?)", [name]
+    )
+    .results();
+```
+
+#### 3. 核心方法索引
+- **`Database.once(connName)`**: 创建一个“阅后即焚”的连接实例。**注意**：执行完一次 `results()` 或 `value()` 后连接会自动 `close()`。仅适用于单步查询。
+- **`Database.share(connName)`**: 创建一个共享连接实例。支持多步操作。**注意**：使用完后必须手动调用 `.close()`。
+- **`.query(sql, [params])`**: 挂载查询指令，支持 `?` 占位符。
+- **`.update(...args)`**: 挂载更新指令（INSERT/UPDATE/DELETE）。支持：`String` (SQL), `Array` (单组/多组参数), `DbFunc` (中间逻辑)。**注意**：没有 `execute()` 方法。
+- **`.results()`**: **终结符**。执行所有挂载指令。若使用 `once()`，执行后会自动 `close()`。
+- **`.value()`**: **终结符**。类似 `results()`，但只返回查询结果的第一行第一列值。
+- **`.ifError(callback)`**: 声明式错误处理器。
+
+### 13.5 维护红线
+- 允许修正 `shenzhen` 库中的 bug，但**严禁修改函数签名或返回值类型**。
+- 任何对核心库的改动必须在对话中**明确告知人类开发者**。
+
+---
+
+*本文档最后更新于 2026-04-25。*
