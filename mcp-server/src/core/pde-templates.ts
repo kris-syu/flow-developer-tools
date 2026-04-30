@@ -191,9 +191,7 @@ export function buildAllInOneJS(prjQuery: string): string {
         id: pID, name: String(p.getName()),
         parentID: (typeof p.getParentID === "function") ? String(p.getParentID() || "ROOT") : "ROOT",
         type: nt, table: tbl,
-        auto_exec: isAuto,
-        pro_sign: isSign,
-        assign_policy: policy
+        auto_exec: isAuto, pro_sign: isSign, assign_policy: policy
       });
       
       res.processes[pID] = {
@@ -205,7 +203,6 @@ export function buildAllInOneJS(prjQuery: string): string {
         endConditionScript: (typeof p.getEndConditionScript === "function") ? String(p.getEndConditionScript() || "") : "",
         is_auto: isAuto
       };
-      // IAP specific actions
       if (tbl === "Iap_GenInf") {
           if (typeof p.getStartAction === "function") res.processes[pID].startAction = String(p.getStartAction() || "");
           if (typeof p.getEndAction === "function") res.processes[pID].endAction = String(p.getEndAction() || "");
@@ -221,11 +218,9 @@ export function buildAllInOneJS(prjQuery: string): string {
         parentID: (typeof a.getParentID === "function") ? String(a.getParentID() || PE.getID()) : String(PE.getID()),
         type: "Art", table: "Art_GenInf"
       });
+
       var aData = { 
         postJavaScript: (typeof a.getPostJavaScript === "function") ? String(a.getPostJavaScript() || "") : "", 
-        items: [], 
-        states: [],
-        events: {} // 用于存储 Artifact 级别的事件 (如 openFormAction)
       };
       
       // 提取 Artifact 级别的事件
@@ -827,4 +822,44 @@ export function buildUpdateComponentPropertyJS(p: UpdateComponentPropertyParams)
 /** 压缩 JS 为单行（发送前调用，避免 TCP 换行符冲突） */
 export function minifyForTcp(js: string): string {
   return js.split("\n").map(l => l.trim()).filter(Boolean).join(" ");
+}
+
+export function buildPushLibraryJS(pkg: string, name: string, code: string): string {
+  const p = JSON.stringify(pkg);
+  const n = JSON.stringify(name);
+  const b64Code = Buffer.from(code).toString("base64");
+  
+  return `
+(function(pkg, name, b64) {
+  try {
+    var M = pde.getModel(), SLM = M.getScriptLibraryModel();
+    var fullName = pkg + "." + name;
+    var jsCode = new java.lang.String(java.util.Base64.getDecoder().decode(b64), "UTF-8");
+
+    var lib = null;
+    var map = SLM.getScriptLibraryMap();
+    var it = map.values().iterator();
+    while (it.hasNext()) {
+      var item = it.next();
+      if (String(item.getFullName()) === fullName) { lib = item; break; }
+    }
+    
+    if (lib) {
+      lib.setScriptSource(jsCode);
+      SLM.updateScriptLibrary(lib);
+      M.saveDataToDB();
+      return "SUCCESS: UPDATED " + fullName;
+    } else {
+      var current = SLM.getRoot();
+      var newLib = SLM.newScriptLibrary(current);
+      newLib.setId(SLM.getNewID(2));
+      newLib.setName(name);
+      newLib.setScriptSource(jsCode);
+      SLM.insertScriptLibrary(current, newLib);
+      M.saveDataToDB();
+      return "SUCCESS: CREATED " + fullName;
+    }
+  } catch (e) { return "ERROR: " + e.toString(); }
+})(${p}, ${n}, "${b64Code}");
+  `;
 }
