@@ -69,9 +69,10 @@ export async function executeGetOrgDetails(params: any, db: DbClient) {
 
   try {
     if (params.type === "user") {
-      const res = await db.query(`SELECT * FROM Mem_GenInf WHERE MemID = '${id}'`);
+      const res = await db.query(`SELECT * FROM Mem_GenInf WHERE MemID = '${id}' OR LoginID = '${id}'`);
       details = res[0] || {};
-      const roles = await db.query(`SELECT r.RolID, r.Name FROM Rol_GenInf r JOIN Rol_Mem rm ON r.RolID = rm.RolID WHERE rm.MemID = '${id}'`);
+      const realMemId = details.MemID || id;
+      const roles = await db.query(`SELECT r.RolID, r.Name FROM Rol_GenInf r JOIN Rol_Mem rm ON r.RolID = rm.RolID WHERE rm.MemID = '${realMemId}'`);
       details.Roles = roles;
     } else if (params.type === "role") {
       const res = await db.query(`SELECT * FROM Rol_GenInf WHERE RolID = '${id}'`);
@@ -113,34 +114,65 @@ export const getManagerChainTool = {
   }
 };
 
-export async function executeGetManagerChain(params: any, db: DbClient, pase: any) {
+export async function executeGetManagerChain(params: any, db: DbClient) {
   const chain: any[] = [];
-  let currentId = params.memId;
+  let currentMemId = params.memId;
   const visited = new Set<string>();
 
   try {
-    for (let i = 0; i < 10; i++) {
-      if (!currentId || visited.has(currentId)) break;
-      visited.add(currentId);
+    for (let i = 0; i < 15; i++) {
+      if (!currentMemId || visited.has(currentMemId)) break;
+      visited.add(currentMemId);
 
-      const userRes = await db.query(`SELECT MemID, UserName as Name, JobLevel FROM Mem_GenInf WHERE MemID = '${currentId}'`);
+      // 1. 获取当前人员信息及其部门 ID (支持输入 LoginID 或 MemID)
+      const userSql = `
+        SELECT m.MemID, m.UserName as Name, m.JobLevel, r.DepID 
+        FROM Mem_GenInf m 
+        LEFT JOIN Rol_GenInf r ON m.MainRoleID = r.RolID 
+        WHERE m.MemID = '${currentMemId.replace(/'/g, "''")}' OR m.LoginID = '${currentMemId.replace(/'/g, "''")}'
+      `;
+      const userRes = await db.query(userSql);
       if (userRes.length === 0) break;
       const user = userRes[0];
-
-      // 调用 PASE 接口获取下一级主管
-      const nextRes = await pase.execute(`(wfci.getNextManagerByID('${currentId}') || '') + ''`);
-      const nextId = nextRes.success ? nextRes.value : null;
 
       chain.push({
         level: i,
         id: user.MemID,
         name: user.Name,
         jobLevel: user.JobLevel,
-        nextManagerId: nextId || "(TOP)"
+        depId: user.DepID
       });
 
-      if (!nextId || nextId === "null" || nextId === "" || nextId === currentId) break;
-      currentId = nextId;
+      // 2. 寻找下一级主管 (Next Manager)
+      // 逻辑：寻找当前部门的主管，如果主管是自己，则寻找上级部门的主管
+      let nextManagerId: string | null = null;
+      let checkDepId = user.DepID;
+
+      while (checkDepId && checkDepId !== "company") {
+        const depSql = `SELECT ManagerID, ParentID FROM Dep_GenInf WHERE DepID = '${checkDepId.replace(/'/g, "''")}'`;
+        const depRes = await db.query(depSql);
+        if (depRes.length === 0) break;
+        
+        let managerId = depRes[0].ManagerID;
+        
+        // 如果主管是职务 (Role), 则解析该职务下的成员
+        if (managerId && (managerId.startsWith("ROL") || managerId.startsWith("PRJROL"))) {
+           const roleMemSql = `SELECT TOP 1 MemID FROM Rol_Mem WHERE RolID = '${managerId.replace(/'/g, "''")}' UNION ALL SELECT TOP 1 MemID FROM PrjRol_Mem WHERE RolID = '${managerId.replace(/'/g, "''")}'`;
+           const roleMemRes = await db.query(roleMemSql);
+           if (roleMemRes.length > 0) {
+             managerId = roleMemRes[0].MemID;
+           }
+        }
+
+        if (managerId && managerId !== user.MemID && managerId !== user.LoginID) {
+          nextManagerId = managerId;
+          break;
+        }
+        checkDepId = depRes[0].ParentID;
+      }
+
+      if (!nextManagerId || nextManagerId === currentMemId || nextManagerId === user.MemID) break;
+      currentMemId = nextManagerId;
     }
 
     return {

@@ -10,7 +10,7 @@ export function registerListProjects(server: McpServer, bridge: PDEBridge, templ
     {},
     async () => {
       checkHealth(); // 检查构建健康状态
-      const script = templates.getRaw("list-projects");
+      const script = templates.getRaw("list-projects.js");
       const res = await bridge.execute(script);
       
       if (!res.success) {
