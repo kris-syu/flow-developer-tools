@@ -23,9 +23,9 @@ import { clearCacheTool, executeClearCache, generateSsoUrlTool, executeGenerateS
 import { registerRebuildServer } from "../tools/pde/rebuild-server.js";
 
 async function main() {
-  const pase = new PaseBridge();
-  const tomcat = new TomcatSpy();
   const db = new DbClient();
+  const tomcat = new TomcatSpy(db);
+  const pase = new PaseBridge();
   const guard = new BuildGuard(path.join(__dirname, "../../"));
 
   // ── 问候语 ──────────────────────────────────────────────────────────
@@ -80,7 +80,7 @@ async function main() {
 
   server.tool(getManagerChainTool.name, getManagerChainTool.description, getManagerChainTool.schema, async (args) => {
     checkHealth();
-    return await executeGetManagerChain(args, db, pase);
+    return await executeGetManagerChain(args, db);
   });
 
   server.tool(clearCacheTool.name, clearCacheTool.description, clearCacheTool.schema, async (args) => {

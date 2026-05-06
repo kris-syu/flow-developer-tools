@@ -41,7 +41,7 @@ export class PDEBridge {
   readonly host: string;
   readonly port: number;
   private readonly timeoutMs: number;
-  private readonly webAgendaBase: string;
+  public readonly webAgendaBase: string;
 
   constructor(config?: Partial<PDEBridgeConfig>) {
     this.host = config?.host || process.env.PDE_HOST || "localhost";

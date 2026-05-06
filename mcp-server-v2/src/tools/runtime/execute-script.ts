@@ -11,7 +11,10 @@ export const executePaseScriptTool = {
 };
 
 export async function executePaseScript(params: any, bridge: any) {
-  const res = await bridge.execute(params.code, params.target);
+  const res = params.target === "tomcat" 
+    ? await bridge.executeTomcat(params.code)
+    : await bridge.execute(params.code);
+    
   return {
     content: [{
       type: "text" as const,
