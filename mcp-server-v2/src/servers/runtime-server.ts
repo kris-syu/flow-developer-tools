@@ -18,7 +18,7 @@ import { BuildGuard } from "../core/build-guard.js";
 import { executePaseScriptTool, executePaseScript } from "../tools/runtime/execute-script.js";
 import { sqlQueryTool, executeSqlQuery } from "../tools/runtime/sql-query.js";
 import { startWorkflowTool, executeStartWorkflow } from "../tools/runtime/workflow.js";
-import { searchOrgTool, executeSearchOrg } from "../tools/runtime/org-tools.js";
+import { searchOrgTool, executeSearchOrg, getOrgDetailsTool, executeGetOrgDetails, getManagerChainTool, executeGetManagerChain } from "../tools/runtime/org-tools.js";
 import { clearCacheTool, executeClearCache, generateSsoUrlTool, executeGenerateSsoUrl } from "../tools/runtime/system-tools.js";
 import { registerRebuildServer } from "../tools/pde/rebuild-server.js";
 
@@ -60,7 +60,7 @@ async function main() {
   
   server.tool(sqlQueryTool.name, sqlQueryTool.description, sqlQueryTool.schema, async (args) => {
     checkHealth();
-    return await executeSqlQuery(args, (pase as any).bridge);
+    return await executeSqlQuery(args, db);
   });
 
   server.tool(startWorkflowTool.name, startWorkflowTool.description, startWorkflowTool.schema, async (args) => {
@@ -71,6 +71,16 @@ async function main() {
   server.tool(searchOrgTool.name, searchOrgTool.description, searchOrgTool.schema, async (args) => {
     checkHealth();
     return await executeSearchOrg(args, db);
+  });
+
+  server.tool(getOrgDetailsTool.name, getOrgDetailsTool.description, getOrgDetailsTool.schema, async (args) => {
+    checkHealth();
+    return await executeGetOrgDetails(args, db);
+  });
+
+  server.tool(getManagerChainTool.name, getManagerChainTool.description, getManagerChainTool.schema, async (args) => {
+    checkHealth();
+    return await executeGetManagerChain(args, db, pase);
   });
 
   server.tool(clearCacheTool.name, clearCacheTool.description, clearCacheTool.schema, async (args) => {

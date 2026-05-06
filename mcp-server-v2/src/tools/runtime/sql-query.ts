@@ -9,13 +9,24 @@ export const sqlQueryTool = {
   }
 };
 
-export async function executeSqlQuery(params: any, bridge: any) {
-  const code = `return JSON.stringify(ServerAPI.getDbClient().sqlQuery(${JSON.stringify(params.sql)}));`;
-  const res = await bridge.execute(code, "pase");
-  return {
-    content: [{
-      type: "text" as const,
-      text: res.success ? String(res.value) : `❌ SQL 失败: ${res.error?.message}`
-    }]
-  };
+import { DbClient, formatAsTable } from "../../core/db-client.js";
+export async function executeSqlQuery(params: any, db: DbClient) {
+  try {
+    const results = await db.query(params.sql);
+    const output = params.format === "table" ? formatAsTable(results) : JSON.stringify(results, null, 2);
+    return {
+      content: [{
+        type: "text" as const,
+        text: output
+      }]
+    };
+  } catch (e: any) {
+    return {
+      content: [{
+        type: "text" as const,
+        text: `❌ SQL 失败: ${e.message}`
+      }],
+      isError: true
+    };
+  }
 }

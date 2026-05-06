@@ -43,8 +43,8 @@ import { registerRebuildServer }  from "../tools/pde/rebuild-server.js";
 
 async function main() {
   const bridge = new PDEBridge();
-  // 使用绝对路径以防 process.cwd() 不确定
-  const projectsRoot = process.env.PROJECTS_ROOT || path.join(__dirname, "../../../projects");
+  // 使用固定的绝对路径
+  const projectsRoot = "/Users/kristian/Developer/workspace/projects";
   const shadow = new ShadowFS(projectsRoot);
   const templates = new TemplateEngine(path.join(__dirname, "../templates"));
   const guard = new BuildGuard(path.join(__dirname, "../../"));

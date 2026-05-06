@@ -22,7 +22,11 @@ export interface UriParseResult {
  */
 export function parseResourceUri(uri: string): UriParseResult {
   const url = new URL(uri);
-  const pathParts = decodeURIComponent(url.pathname.substring(1)).split("/");
+  let pathStr = decodeURIComponent(url.pathname);
+  
+  // 移除前导斜杠和可能的 "pde-scripts/" 前缀
+  pathStr = pathStr.replace(/^\/pde-scripts\//, "/").replace(/^\/+/, "");
+  const pathParts = pathStr.split("/");
   
   if (pathParts.length < 4) {
     throw new Error(`Invalid Resource URI: ${uri}`);
@@ -135,7 +139,13 @@ export class ShadowFS {
     // 3. 表單/應用
     const lowHook = t.hook.toLowerCase();
     const isBrowser = t.hook === "postJavaScript" || BROWSER_EVENTS.some(ev => lowHook.startsWith(ev));
-    const subfolder = isBrowser ? "browser" : "rhino";
+    
+    // 如果 nodePath 已包含 rhino/browser 子路径，则不再添加
+    var subfolder = "";
+    if (!t.nodePath.includes("/rhino") && !t.nodePath.includes("/browser")) {
+      subfolder = isBrowser ? "browser" : "rhino";
+    }
+    // 如果已包含，则不添加 subfolder，避免路径重复
     
     let filename = "";
     const rawItemName = (t.itemName || "").trim();
@@ -145,7 +155,10 @@ export class ShadowFS {
     if (!cleanItemName) {
       filename = t.hook + ".js";
     } else {
-      if (t.hook === "actionPerformed" || t.hook === "action" || t.hook === cleanItemName) {
+      if (t.hook === "actionPerformed" || t.hook === "action") {
+        // actionPerformed 时文件名保留 itemName$actionPerformed
+        filename = cleanItemName + "$" + t.hook + ".js";
+      } else if (t.hook === cleanItemName) {
         filename = cleanItemName + ".js";
       } else {
         filename = cleanItemName + "$" + t.hook + ".js";

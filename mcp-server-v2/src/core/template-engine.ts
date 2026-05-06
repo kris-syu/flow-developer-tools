@@ -36,7 +36,7 @@ export class TemplateEngine {
   private loadTemplate(templateName: string): string {
     if (this.cache.has(templateName)) return this.cache.get(templateName)!;
 
-    const filePath = path.join(this.templatesDir, `${templateName}.js`);
+    const filePath = path.join(this.templatesDir, templateName);
     if (!fs.existsSync(filePath)) {
       throw new Error(`Template file not found: ${filePath}`);
     }
@@ -47,7 +47,11 @@ export class TemplateEngine {
   }
 
   private escapeForTemplate(value: string): string {
-    return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    return value
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')
+      .replace(/\r/g, "\\r")
+      .replace(/\n/g, "\\n");
   }
 }
 

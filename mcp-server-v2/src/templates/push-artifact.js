@@ -20,7 +20,7 @@
     if (!PM) return "ERROR: Project not found: " + prjName;
     
     var AM = PM.getArtifactMap(), TA = null, it = AM.values().iterator();
-    while (it.hasNext()) { var a = it.next(); if (String(a.getName()).equals(artName)) { TA = a; break; } }
+    while (it.hasNext()) { var a = it.next(); if (a.getName() == artName) { TA = a; break; } }
     if (!TA) return "ERROR: Artifact not found: " + artName;
 
     var FL = TA.getArtFormItemList();
