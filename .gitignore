@@ -46,3 +46,9 @@ scratch/
 # Agentflow Data
 projects/.DS_Store
 library/.DS_Store
+
+# IDE / Tool Configs
+.claude/
+.opencode/
+claude_desktop_config.json
+opencode.json
