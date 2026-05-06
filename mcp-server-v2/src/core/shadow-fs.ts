@@ -28,11 +28,27 @@ export function parseResourceUri(uri: string): UriParseResult {
   pathStr = pathStr.replace(/^\/pde-scripts\//, "/").replace(/^\/+/, "");
   const pathParts = pathStr.split("/");
   
-  if (pathParts.length < 4) {
+  if (pathParts.length < 3) {
     throw new Error(`Invalid Resource URI: ${uri}`);
   }
 
   const project = pathParts[0];
+  
+  // 针对 library 的特殊处理：library 之后全都是包路径
+  if (project === "library") {
+    const lastPart = pathParts[pathParts.length - 1].replace(".js", "");
+    return {
+      project: "library",
+      artifactType: "AF_ScriptLibrary",
+      nodePath: pathParts.slice(1, pathParts.length - 1).join("/"),
+      hook: lastPart
+    };
+  }
+
+  if (pathParts.length < 4) {
+    throw new Error(`Invalid Resource URI (Missing artifactType or hook): ${uri}`);
+  }
+
   const artifactType = pathParts[1];
   const nodePath = pathParts.slice(2, pathParts.length - 1).join("/");
   const lastPart = pathParts[pathParts.length - 1].replace(".js", "");
@@ -126,8 +142,7 @@ export class ShadowFS {
 
     // 1. 函式庫
     if (t.artifactType === "AF_ScriptLibrary" || t.project === "library") {
-      const packagePath = t.nodePath.replace(/\./g, path.sep);
-      return path.join(this.workspaceRoot, "library", packagePath, t.hook + ".js");
+      return path.join(this.workspaceRoot, "library", t.nodePath, t.hook + ".js");
     }
 
     // 2. 流程

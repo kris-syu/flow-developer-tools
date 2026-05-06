@@ -161,9 +161,10 @@ export async function executePushPipeline(
       });
 } else {
       // 表单或应用 artName 逻辑修正
-      // nodePath 格式: 表單/補點申請/rhino/onLoad.js 或 表單/補點申請/browser/onLoad.js
+      // nodePath 格式: 補點原因維護/rhino 或 補點原因維護/browser
       const pathParts = target.nodePath.split("/");
-      const artName = pathParts[1] || pathParts[0];
+      // 过滤掉环境文件夹，取第一个部分作为 artName
+      const artName = pathParts.filter(p => p !== "rhino" && p !== "browser")[0] || pathParts[0];
       
       // 自动判定 Hook 类型
       let hookType = "method";
