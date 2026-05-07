@@ -19,8 +19,10 @@ export const FORM_LEVEL_RHINO_HOOKS = new Set([
   "postAction",
   "okAction",
   "closeFormAction",
-  "library",        // FScriptLibrary，#include 引用的表单级库
 ]);
+
+/** 函式库前缀定义 */
+export const LIBRARY_PREFIX = "FScriptLibrary";
 
 /** Browser 层表单级钩子（浏览器环境执行）*/
 export const FORM_LEVEL_BROWSER_HOOKS = new Set([
@@ -69,15 +71,18 @@ export function getFormLevelScriptName(hookName: string): string {
     FORM_LEVEL_RHINO_HOOKS.has(hookName) || FORM_LEVEL_BROWSER_HOOKS.has(hookName);
   
   if (!isStandard) {
-    // 允许自定义名称 (FScriptLibrary)，通常为驼峰命名，且不含特殊字符
-    const isCustomLibrary = /^[a-zA-Z0-9_]+$/.test(hookName);
-    if (!isCustomLibrary) {
-        throw new Error(
-            `"${hookName}" 不是合法的表单层钩子或库名称。`
-        );
-    }
+    throw new Error(`"${hookName}" 不是合法的表单层钩子。若是库文件请使用 getLibraryScriptName。`);
   }
   return `${hookName}.js`;
+}
+
+/**
+ * 为表单级函式库 (FScriptLibrary) 生成文件名。
+ * 格式: FScriptLibrary$库名.js
+ */
+export function getLibraryScriptName(libraryName: string): string {
+  if (!libraryName) throw new Error("libraryName 不能为空");
+  return `${LIBRARY_PREFIX}$${libraryName}.js`;
 }
 
 /**

@@ -141,7 +141,9 @@
                 try {
                   var decoded = new java.lang.String(java.util.Base64.getMimeDecoder().decode(content), "UTF-8");
                   var hookKey = (evName === "action" || evName === "dispatchAction") ? mName : evName;
-                  aData.events[hookKey] = String(decoded);
+                  if (VALID_FORM_HOOKS[hookKey]) {
+                    aData.events[hookKey] = String(decoded);
+                  }
                 } catch(e) {}
               }
             }
@@ -220,11 +222,12 @@
           }
         }
         
-        // 3. FScriptLibrary 特殊处理 (提取为表单层库，保留原始名称)
+        // 3. FScriptLibrary 特殊处理 (提取为表单层库，增加前缀以便识别)
         if (realType === "FScriptLibrary") {
           var libScript = String(props.getProperty("UTF-8action") || props.getProperty("action") || "");
           if (libScript.trim()) {
-            aData.events[itemName] = libScript; // 直接放入表单事件集，键名为组件名
+            // 使用 FScriptLibrary$ 前缀，方便本地识别与 PUSH 路由
+            aData.events["FScriptLibrary$" + itemName] = libScript; 
           }
         }
 

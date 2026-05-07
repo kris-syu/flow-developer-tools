@@ -293,7 +293,7 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 | OtherComponent | 非数据绑定型组件（如 DatePicker、附件控件等） |
 | :--- | :--- |
-| `FScriptLibrary` | 表单级函式库。Property 的 `[UTF-8action=UTF-8...]` 字段储存代码（Base64）。通过 `#include Name;` 在同一表单的 Rhino 脚本中引用。**本地开发规范**：同步时保留原始组件名称为文件名（如 `FormCommon.js`），存放在 `rhino/` 目录下。PUSH 时引擎会自动识别组件类型并将其写回 `action` 属性，确保与 `#include` 引用保持一致。 |
+| `FScriptLibrary` | 表单级函式库。Property 的 `[UTF-8action=UTF-8...]` 字段储存代码（Base64）。通过 `#include Name;` 在同一表单的 Rhino 脚本中引用。**本地开发规范**：同步时使用 `FScriptLibrary$库名.js` 格式（如 `FScriptLibrary$FormCommon.js`），存放在 `rhino/` 目录下。PUSH 时引擎会自动解析前缀并将其写回对应的 `action` 属性，确保与 `#include` 引用保持一致。 |
 
 ### 4.4 默认组件名称过滤规则
 

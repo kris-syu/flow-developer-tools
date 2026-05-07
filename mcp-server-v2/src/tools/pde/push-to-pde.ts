@@ -192,25 +192,30 @@ export async function executePushPipeline(
       });
     } else {
       // 表单或应用 artName 逻辑修正
-      // nodePath 格式: 補點原因維護/rhino 或 補點原因維護/browser
       const pathParts = target.nodePath.split("/");
-      // 过滤掉环境文件夹，取第一个部分作为 artName
       const artName = pathParts.filter(p => p !== "rhino" && p !== "browser")[0] || pathParts[0];
       
-      // 自动判定 Hook 类型
+      let finalItemName = target.itemName || "Form";
+      let finalHook = target.hook;
       let hookType = "method";
-      const propertyHooks = ["onLoad", "onResize", "onMove", "onClose", "onHide", "onShow"];
-      if (propertyHooks.includes(target.hook)) {
-        hookType = "property";
-      } else if (target.hook === "library") {
+
+      // 智能识别 FScriptLibrary 前缀 (v4.1)
+      if (target.itemName === "FScriptLibrary") {
+        finalItemName = target.hook; // 真正的组件名在 hook 位置
+        finalHook = "action";        // FScriptLibrary 固定使用 action 属性
         hookType = "library";
+      } else {
+        const propertyHooks = ["onLoad", "onResize", "onMove", "onClose", "onHide", "onShow"];
+        if (propertyHooks.includes(target.hook)) {
+          hookType = "property";
+        }
       }
 
       pdeSyncScript = templates.render("push-artifact.js", {
         PROJECT_NAME: jsEsc(target.project),
         ART_NAME: jsEsc(artName),
-        ITEM_NAME: jsEsc(target.itemName || "Form"),
-        HOOK: jsEsc(target.hook),
+        ITEM_NAME: jsEsc(finalItemName),
+        HOOK: jsEsc(finalHook),
         HOOK_TYPE: jsEsc(hookType),
         CODE: JSON.stringify(rhinoCode)
       });

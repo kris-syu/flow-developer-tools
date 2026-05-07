@@ -28,9 +28,11 @@ import {
   getComponentScriptName,
   getFormLevelScriptName,
   getProcessScriptName,
+  getLibraryScriptName,
   FORM_LEVEL_RHINO_HOOKS,
   FORM_LEVEL_BROWSER_HOOKS,
   PROCESS_NODE_HOOKS,
+  LIBRARY_PREFIX,
 } from "../../core/naming-rules.js";
 import { AllInOneResult, FormData, ProcessScripts } from "../../types/agentflow-types.js";
 
@@ -264,7 +266,15 @@ async function writeFormArtifacts(
 
       const isBrowser = FORM_LEVEL_BROWSER_HOOKS.has(hook);
       const subDir = isBrowser ? "browser" : "rhino";
-      const fileName = getFormLevelScriptName(hook); // 校验并生成 "openFormAction.js"
+      
+      let fileName: string;
+      if (hook.startsWith(LIBRARY_PREFIX + "$")) {
+        const libName = hook.split("$")[1];
+        fileName = getLibraryScriptName(libName);
+      } else {
+        fileName = getFormLevelScriptName(hook); // 校验并生成 "openFormAction.js"
+      }
+      
       await writeScript(project, artDir, subDir, fileName, code, artId, shadow, writtenFiles, writtenDirs, stats);
     }
 
