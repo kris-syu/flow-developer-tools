@@ -17,8 +17,7 @@ export class TemplateEngine {
     const source = this.loadTemplate(templateName);
     let rendered = source;
     for (const [key, value] of Object.entries(vars)) {
-      const escaped = this.escapeForTemplate(value);
-      rendered = rendered.replaceAll(`{{${key}}}`, escaped);
+      rendered = rendered.replaceAll(`{{${key}}}`, value);
     }
 
     const remaining = rendered.match(/\{\{[A-Z_]+\}\}/g);
@@ -34,24 +33,12 @@ export class TemplateEngine {
   }
 
   private loadTemplate(templateName: string): string {
-    if (this.cache.has(templateName)) return this.cache.get(templateName)!;
-
     const filePath = path.join(this.templatesDir, templateName);
     if (!fs.existsSync(filePath)) {
       throw new Error(`Template file not found: ${filePath}`);
     }
 
-    const content = fs.readFileSync(filePath, "utf-8");
-    this.cache.set(templateName, content);
-    return content;
-  }
-
-  private escapeForTemplate(value: string): string {
-    return value
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
-      .replace(/\r/g, "\\r")
-      .replace(/\n/g, "\\n");
+    return fs.readFileSync(filePath, "utf-8");
   }
 }
 

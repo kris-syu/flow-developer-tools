@@ -24,4 +24,4 @@
     // 强制转换为字符串，防止桥接层对 boolean/null 的解析歧义
     return saveOk ? "SUCCESS" : "ERROR: Save failed (return=" + saveOk + ")";
   } catch(e) { return "ERROR: " + String(e); }
-})("{{ART_NAME}}", "{{CODE}}");
+})("{{ART_NAME}}", {{CODE}});

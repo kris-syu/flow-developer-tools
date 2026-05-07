@@ -31,6 +31,7 @@ export function registerRebuildServer(server: McpServer, guard: BuildGuard) {
       exec("npm run build", { cwd: serverRoot }, (err) => {
         if (!err) {
           console.error(`✅ Build 成功 (PID: ${process.pid})，正在尝试通过修改配置文件触发 IDE 自动刷新...`);
+          guard.markSuccess();
           
           // 尝试定位 mcp_config.json
           // 注意：路径需根据实际部署环境调整，这里使用常见的用户目录路径

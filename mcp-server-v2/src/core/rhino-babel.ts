@@ -25,6 +25,11 @@ export function rhinoTranspile(code: string): string {
     generatorOpts: {
       comments: true,
       minified: false
+    },
+    sourceType: "script",
+    sourceMaps: false,
+    parserOpts: {
+      allowReturnOutsideFunction: true
     }
   });
 
@@ -32,5 +37,5 @@ export function rhinoTranspile(code: string): string {
     throw new Error("Babel transpile failed: Empty result");
   }
 
-  return result.code;
+  return result.code.replace(/['"]use strict['"];?\s*/g, "");
 }

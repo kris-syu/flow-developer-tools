@@ -91,4 +91,4 @@
     }
     return "ERROR: Save failed";
   } catch(e) { return "ERROR: " + String(e); }
-})("{{PROJECT_NAME}}", "{{ART_NAME}}", "{{ITEM_NAME}}", "{{HOOK}}", "{{HOOK_TYPE}}", "{{CODE}}");
+})("{{PROJECT_NAME}}", "{{ART_NAME}}", "{{ITEM_NAME}}", "{{HOOK}}", "{{HOOK_TYPE}}", {{CODE}});

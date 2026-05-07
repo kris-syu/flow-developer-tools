@@ -25,7 +25,11 @@
       addL(typeof pm.getAllCallProcess === "function" ? pm.getAllCallProcess() : null);
       
       for (var j = 0; j < allProcs.length; j++) {
-        if (String(allProcs[j].getID()).equals(nodeID)) { node = allProcs[j]; break; }
+        var p = allProcs[j];
+        if (String(p.getID()).equals(nodeID) || String(p.getName()).equals(nodeID)) {
+          node = p;
+          break;
+        }
       }
       if (node) break;
     }
@@ -39,4 +43,4 @@
     }
     return "ERROR: Setter not found: " + setter;
   } catch(e) { return "ERROR: " + String(e); }
-})("{{PROJECT_NAME}}", "{{NODE_ID}}", "{{SETTER}}", "{{CODE}}");
+})("{{PROJECT_NAME}}", "{{NODE_ID}}", "{{SETTER}}", {{CODE}});

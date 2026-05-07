@@ -1,6 +1,7 @@
 // src/tools/pde/push-to-pde.ts
 import { z } from "zod";
 import * as path from "node:path";
+import * as fs from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { PDEBridge } from "../../core/pde-bridge.js";
 import { ShadowFS, parseResourceUri } from "../../core/shadow-fs.js";
@@ -40,6 +41,7 @@ export async function executePushPipeline(
   const { resourceUri, clearCacheAfterPush, dryRun } = params;
   const target = parseResourceUri(resourceUri);
   const localPath = shadow.uriToLocalPath(target);
+  const jsEsc = (s: string) => JSON.stringify(s).slice(1, -1);
   
   // 从本地文件读取代码
   var codeToPush = await shadow.readIfExists(localPath);
@@ -55,12 +57,22 @@ export async function executePushPipeline(
   try {
 
     // 3. 增强型转译：支持多标签及标签外注释
+    try {
+      fs.appendFileSync("/tmp/af_mcp_debug.log", `[DEBUG] RAW codeToPush: ${JSON.stringify(codeToPush)}\n`);
+    } catch(e) {}
+
+    // 若文件被 /** ... */ 包裹，且包含标签，剥离包装以防 Babel 报错
+    if (/^\s*\/\*\*[\s\S]*\*\/[ \t]*$/.test(codeToPush.trim()) && /\{[A-Z0-9_]+:/.test(codeToPush)) {
+        codeToPush = codeToPush.trim().replace(/^\/\*\*([\s\S]*)\*\/$/, "$1");
+    }
+
     let segments: { type: "tag" | "text", tagName?: string, content: string }[] = [];
     let remaining = codeToPush;
     
     // 括号匹配解析器，提取所有的 {TAG: ... } 块
     while (remaining.length > 0) {
-      const tagStartMatch = remaining.match(/\{([A-Z0-9_]+):/);
+      // 允许 { 和标签名之间有空白，但在生成时会清理掉
+      const tagStartMatch = remaining.match(/\{\s*([A-Z0-9_]+):/);
       if (tagStartMatch && tagStartMatch.index !== undefined) {
         // 保存标签前的文本
         if (tagStartMatch.index > 0) {
@@ -109,24 +121,28 @@ export async function executePushPipeline(
     if (!hasTags) {
       rhinoCode = rhinoTranspile(codeToPush);
     } else {
-      // 若存在标签，将标签外的文本并入相邻标签
+      const isCommentNoise = (s: string) => /^\s*(\/\*\*|\/\*|\*\/|\s|\*)*\s*$/.test(s);
       let pendingText = "";
       const processedSegments: string[] = [];
       
+      console.log(`[DEBUG] segments length: ${segments.length}`);
       for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
         if (seg.type === "text") {
           pendingText += seg.content;
         } else {
-          // 如果是第一个标签，把前面的文本塞进去
-          const combinedContent = pendingText + seg.content;
-          const transpiled = rhinoTranspile(combinedContent);
-          processedSegments.push(`{${seg.tagName}:${transpiled}}`);
+          console.log(`[DEBUG] processing tag: ${seg.tagName}, pendingText: ${JSON.stringify(pendingText)}`);
+          const noise = isCommentNoise(pendingText);
+          console.log(`[DEBUG] isCommentNoise: ${noise}`);
+          const codeToTranspile = noise ? seg.content : (pendingText + seg.content);
+          console.log(`[DEBUG] codeToTranspile: ${JSON.stringify(codeToTranspile)}`);
+          const transpiled = rhinoTranspile(codeToTranspile);
+          processedSegments.push(`{${seg.tagName}:\n${transpiled}\n}`);
           pendingText = "";
         }
       }
-      // 如果最后还有剩余文本，并入最后一个标签（如果有的话）
-      if (pendingText.trim()) {
+      // 如果最后还有剩余文本，且不是纯注释噪音，并入最后一个标签（如果有的话）
+      if (pendingText.trim() && !isCommentNoise(pendingText)) {
         if (processedSegments.length > 0) {
           const lastIdx = processedSegments.length - 1;
           const lastTag = processedSegments[lastIdx];
@@ -134,12 +150,15 @@ export async function executePushPipeline(
           const tagMatch = lastTag.match(/^\{([A-Z0-9_]+):([\s\S]*)\}$/);
           if (tagMatch) {
             const tagName = tagMatch[1];
-            const content = tagMatch[2];
-            processedSegments[lastIdx] = `{${tagName}:${content}\n${rhinoTranspile(pendingText)}}`;
+            const content = tagMatch[2].replace(/\n\}$/, ""); // 移除结尾的 \n}
+            processedSegments[lastIdx] = `{${tagName}:\n${content}\n${rhinoTranspile(pendingText)}\n}`;
           }
         } else {
-          // 只有文本没有标签？
           rhinoCode = rhinoTranspile(pendingText);
+          // 流程节点强制套 ALL 标签: {ALL:\ncontent\n}
+          if (target.artifactType === "Process" || target.artifactType === "流程") {
+            rhinoCode = `{ALL:\n${rhinoCode}\n}`;
+          }
         }
       }
       
@@ -150,13 +169,14 @@ export async function executePushPipeline(
 
     // 4. 构建 PDE 注入脚本
     let pdeSyncScript = "";
-    if (target.artifactType === "流程") {
-      const setter = `set${target.hook.charAt(0).toUpperCase()}${target.hook.slice(1)}`;
+    if (target.artifactType === "Process" || target.artifactType === "流程") {
+      const setter = target.hook === "preAction" ? "setPreAction" : "setPostAction";
+      const nodeId = target.nodeId || target.nodePath.split("/").pop() || "";
       pdeSyncScript = templates.render("push-process.js", {
-        PROJECT_NAME: target.project,
-        NODE_ID: target.nodeId || "",
-        SETTER: setter,
-        CODE: rhinoCode
+        PROJECT_NAME: jsEsc(target.project),
+        NODE_ID: jsEsc(nodeId),
+        SETTER: jsEsc(setter),
+        CODE: JSON.stringify(rhinoCode)
       });
 } else if (target.project === "library" || target.artifactType === "AF_ScriptLibrary") {
       // 脚本库推送逻辑
@@ -167,8 +187,8 @@ export async function executePushPipeline(
       const pdeProjectName = "全局配置"; 
 
       pdeSyncScript = templates.render("push-library.js", {
-        ART_NAME: libraryName,
-        CODE: rhinoCode
+        ART_NAME: jsEsc(libraryName),
+        CODE: JSON.stringify(rhinoCode)
       });
     } else {
       // 表单或应用 artName 逻辑修正
@@ -187,12 +207,12 @@ export async function executePushPipeline(
       }
 
       pdeSyncScript = templates.render("push-artifact.js", {
-        PROJECT_NAME: target.project,
-        ART_NAME: artName,
-        ITEM_NAME: target.itemName || "Form",
-        HOOK: target.hook,
-        HOOK_TYPE: hookType,
-        CODE: rhinoCode
+        PROJECT_NAME: jsEsc(target.project),
+        ART_NAME: jsEsc(artName),
+        ITEM_NAME: jsEsc(target.itemName || "Form"),
+        HOOK: jsEsc(target.hook),
+        HOOK_TYPE: jsEsc(hookType),
+        CODE: JSON.stringify(rhinoCode)
       });
     }
 
