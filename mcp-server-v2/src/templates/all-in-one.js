@@ -102,17 +102,34 @@
         items: [], states: [], events: {}
       };
 
-      // Artifact 层级钩子
-      var aProps = (typeof a.getProperties === "function") ? a.getProperties() : null;
-      if (aProps) {
-        var aXml = String(aProps.getProperty("flowScript") || "");
-        if (aXml.indexOf("<Method") !== -1) {
-          var esBlocks = aXml.split("<EventSet");
+      // Artifact 层级钩子 (从 FormLayerPane 和 FormCommon 提取)
+      var flp = a.getArtFormItemByName("FormLayerPane");
+      if (flp) {
+        var p = flp.getProperties();
+        // 1. Browser 钩子
+        var bHooks = ["onLoad", "onUnload", "postJavaScript"];
+        for (var bh = 0; bh < bHooks.length; bh++) {
+          var val = String(p.getProperty(bHooks[bh]) || "");
+          if (val.trim()) aData.events[bHooks[bh]] = val;
+        }
+        // 2. Rhino 钩子 (XML 解析)
+        var xml = String(p.getProperty("flowScript") || "");
+        if (xml.indexOf("<Method") !== -1) {
+          var esBlocks = xml.split("<EventSet");
+          var VALID_FORM_HOOKS = { 
+            "preAction":1, "postAction":1, "okAction":1, "closeFormAction":1, "openFormUIAction":1, 
+            "openFormAction":1, "printAction":1, "saveAction":1, "dispatchAction":1, "action": 1
+          };
           for (var k = 1; k < esBlocks.length; k++) {
             var block = esBlocks[k].split("</EventSet>")[0];
             var evMatch = block.match(/name="([^"]+)"/);
             if (!evMatch) continue;
             var evName = evMatch[1];
+            
+            // 如果不是标准钩子，检查是否为某个 FScriptLibrary 的名称 (在下方的组件遍历中会补全逻辑，此处先放行已知标准钩子)
+            // 为了简化逻辑，我们放行所有非 FormLayerPane 的 EventSet
+            if (evName === "FormLayerPane") continue; 
+
             var mBlocks = block.split("<Method");
             for (var m = 1; m < mBlocks.length; m++) {
               var mBlock = mBlocks[m].split("</Method>")[0];
@@ -123,7 +140,6 @@
                 var content = mBlock.substring(contentIdx + 1);
                 try {
                   var decoded = new java.lang.String(java.util.Base64.getMimeDecoder().decode(content), "UTF-8");
-                  // 表单层钩子直接用钩子名
                   var hookKey = (evName === "action" || evName === "dispatchAction") ? mName : evName;
                   aData.events[hookKey] = String(decoded);
                 } catch(e) {}
@@ -131,17 +147,8 @@
             }
           }
         }
-        // 表单层 Rhino 库
-        var libScript = String(aProps.getProperty("UTF-8action") || aProps.getProperty("action") || "");
-        if (libScript.trim()) aData.events["library"] = libScript;
-        
-        // 表单层 Browser 钩子
-        var browserHooks = ["onLoad", "onUnload", "postJavaScript"];
-        for (var bh = 0; bh < browserHooks.length; bh++) {
-            var val = String(aProps.getProperty(browserHooks[bh]) || "");
-            if (val.trim()) aData.events[browserHooks[bh]] = val;
-        }
       }
+      // 3. 表单层 Rhino 库处理 (移至下方组件循环统一处理)
 
       // 组件遍历
       var itms = a.getArtFormItemList();
@@ -213,7 +220,15 @@
           }
         }
         
-        // 3. Table Column Extraction
+        // 3. FScriptLibrary 特殊处理 (提取为表单层库，保留原始名称)
+        if (realType === "FScriptLibrary") {
+          var libScript = String(props.getProperty("UTF-8action") || props.getProperty("action") || "");
+          if (libScript.trim()) {
+            aData.events[itemName] = libScript; // 直接放入表单事件集，键名为组件名
+          }
+        }
+
+        // 4. Table Column Extraction
         if (realType.indexOf("Table") !== -1 || realType.indexOf("Grid") !== -1) {
             var colStr = String(props.getProperty("UTF-8column") || props.getProperty("column") || "");
             var dbStr = String(props.getProperty("columnDB") || "");

@@ -25,12 +25,36 @@
 
     var FL = TA.getArtFormItemList();
     var itm = null;
-    if (itemName === "Form") {
-      for (var i = 0; i < FL.size(); i++) if (FL.get(i).getCmpType() == "LayerPane") { itm = FL.get(i); break; }
-    } else {
-      for (var i = 0; i < FL.size(); i++) if (FL.get(i).getID() == itemName || FL.get(i).getName() == itemName) { itm = FL.get(i); break; }
+    
+    // 智能判定：如果 hook 名不是标准钩子，且 itemName 为 Form，则尝试寻找同名组件（针对 FScriptLibrary）
+    var standardHooks = {
+      "openFormAction":1,"openFormUIAction":1,"preAction":1,"postAction":1,"okAction":1,"closeFormAction":1,
+      "onLoad":1,"onResize":1,"onMove":1,"onClose":1,"onHide":1,"onShow":1,"postJavaScript":1,"onUnload":1
+    };
+    
+    if (itemName === "Form" && !standardHooks[hook]) {
+      for (var i = 0; i < FL.size(); i++) {
+        var f = FL.get(i);
+        if (f.getName() == hook || f.getID() == hook) {
+          var fType = String(f.getProperties().getProperty("type") || "");
+          if (fType.indexOf("FScriptLibrary") !== -1) {
+            itm = f;
+            hookType = "library"; // 强制切换为库模式
+            break;
+          }
+        }
+      }
     }
-    if (!itm) return "ERROR: Item not found: " + itemName;
+
+    if (!itm) {
+      if (itemName === "Form") {
+        for (var i = 0; i < FL.size(); i++) if (FL.get(i).getCmpType() == "LayerPane") { itm = FL.get(i); break; }
+      } else {
+        for (var i = 0; i < FL.size(); i++) if (FL.get(i).getID() == itemName || FL.get(i).getName() == itemName) { itm = FL.get(i); break; }
+      }
+    }
+    
+    if (!itm) return "ERROR: Item not found: " + itemName + " (Hook: " + hook + ")";
 
     if (hookType === "property") {
       itm.getProperties().setProperty(hook, code);

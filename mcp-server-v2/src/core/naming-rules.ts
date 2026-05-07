@@ -64,13 +64,18 @@ export function getComponentScriptName(componentName: string, eventName: string)
  * @throws 若 hookName 不是合法的表单层钩子
  */
 export function getFormLevelScriptName(hookName: string): string {
-  const isValid =
+  // 标准钩子校验
+  const isStandard =
     FORM_LEVEL_RHINO_HOOKS.has(hookName) || FORM_LEVEL_BROWSER_HOOKS.has(hookName);
-  if (!isValid) {
-    throw new Error(
-      `"${hookName}" 不是合法的表单层钩子。` +
-      `若这是组件事件，请使用 getComponentScriptName(componentName, eventName)。`
-    );
+  
+  if (!isStandard) {
+    // 允许自定义名称 (FScriptLibrary)，通常为驼峰命名，且不含特殊字符
+    const isCustomLibrary = /^[a-zA-Z0-9_]+$/.test(hookName);
+    if (!isCustomLibrary) {
+        throw new Error(
+            `"${hookName}" 不是合法的表单层钩子或库名称。`
+        );
+    }
   }
   return `${hookName}.js`;
 }

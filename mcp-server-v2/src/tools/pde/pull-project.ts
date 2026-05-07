@@ -76,7 +76,7 @@ async function pullProjectHandler(
   shadow: ShadowFS
 ): Promise<{ content: Array<{ type: "text"; text: string }> }> {
   // 1. 从 PDE 获取完整项目数据
-  const js = renderTemplate("all-in-one", { PROJECT_QUERY: projectName });
+  const js = renderTemplate("all-in-one.js", { PROJECT_QUERY: projectName });
   const res = await bridge.execute(js);
   if (!res.success) throw new Error(`AllInOne 失败: ${res.error?.message}`);
 
