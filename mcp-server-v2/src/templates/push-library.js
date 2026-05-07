@@ -1,34 +1,27 @@
-/**
- * push-library.js — 推送表单库脚本 (FScriptLibrary)
- *
- * 占位符：
- *   {{PROJECT_NAME}}
- *   {{ART_NAME}}
- *   {{CODE}}
- */
-
-(function(prjName, artName, code) {
+(function(fullName, code) {
   try {
-    var F = pde, M = F.getModel(), CI = F.getControlInterface(), PL = M.getProjectElmList(), PM = null;
-    for (var i = 0; i < PL.size(); i++) {
-      var PE = PL.get(i);
-      if (PE.getName().equals(prjName)) { PM = M.getProjectModel(PE.getID(), true); break; }
-    }
-    if (!PM) return "ERROR: Project not found: " + prjName;
+    var F = pde, M = F.getModel();
+    var SLM = M.getScriptLibraryModel();
+    if (!SLM) return "ERROR: ScriptLibraryModel not found";
     
-    var AM = PM.getArtifactMap(), TA = null, it = AM.values().iterator();
-    while (it.hasNext()) { var a = it.next(); if (String(a.getName()).equals(artName)) { TA = a; break; } }
-    if (!TA) return "ERROR: Artifact not found: " + artName;
-
-    // library 脚本存放在 Artifact 的 UTF-8action 属性中
-    TA.getProperties().setProperty("UTF-8action", code);
-
-    PM.updateArtifact(TA);
-    PM.setProjectModify(true);
-    if (M.saveDataToDB()) {
-      CI.refresh();
-      return "SUCCESS";
+    var map = SLM.getScriptLibraryMap();
+    var targetLib = null;
+    var it = map.values().iterator();
+    while (it.hasNext()) {
+      var sl = it.next();
+      if (String(sl.getFullName()).equals(fullName)) {
+        targetLib = sl;
+        break;
+      }
     }
-    return "ERROR: Save failed";
+    
+    if (!targetLib) return "ERROR: Script Library not found: " + fullName;
+
+    targetLib.setScriptSource(code);
+    SLM.updateScriptLibrary(targetLib);
+    
+    var saveOk = M.saveDataToDB();
+    // 强制转换为字符串，防止桥接层对 boolean/null 的解析歧义
+    return saveOk ? "SUCCESS" : "ERROR: Save failed (return=" + saveOk + ")";
   } catch(e) { return "ERROR: " + String(e); }
-})("{{PROJECT_NAME}}", "{{ART_NAME}}", "{{CODE}}");
+})("{{ART_NAME}}", "{{CODE}}");

@@ -62,9 +62,11 @@ export function registerRebuildServer(server: McpServer, guard: BuildGuard) {
       return {
         content: [{
           type: "text" as const,
-          text: "🚀 构建任务已在后台启动。系统现已进入【锁定模式】。\n\n" +
-                "如果 IDE 支持自动刷新，服务器将在 15 秒内自动重启。\n" +
-                "如果 20 秒后仍未恢复，请手动点击侧边栏的「Refresh」按钮。"
+          text: `🚀 构建任务已在后台启动 (PID: ${process.pid})。系统现已进入【锁定模式】。\n\n` +
+                "本次重构已启用 PID 智能锁定：\n" +
+                "1. 如果构建成功，IDE 通常会自动刷新重启。\n" +
+                "2. 如果 30 秒后仍未恢复，请点击侧边栏的「Refresh」按钮。\n" +
+                "3. 若进程意外中断，新启动的进程将能够自动清除过期旧锁，无需手动操作。"
         }]
       };
     }

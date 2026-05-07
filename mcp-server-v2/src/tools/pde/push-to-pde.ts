@@ -53,7 +53,6 @@ export async function executePushPipeline(
   await shadow.writeScript(target.project, localPath, codeToPush, target.nodeId || "");
 
   try {
-    if (dryRun) return { content: [{ type: "text" as const, text: "Dry run completed. Shadow file updated." }] };
 
     // 3. 增强型转译：支持多标签及标签外注释
     let segments: { type: "tag" | "text", tagName?: string, content: string }[] = [];
@@ -159,7 +158,19 @@ export async function executePushPipeline(
         SETTER: setter,
         CODE: rhinoCode
       });
-} else {
+} else if (target.project === "library" || target.artifactType === "AF_ScriptLibrary") {
+      // 脚本库推送逻辑
+      // PDE 中的 ScriptLibrary 名称通常是完整包名：com.carrefour.sup.ReasonManager
+      const libraryName = target.nodePath ? `${target.nodePath.replace(/\//g, ".")}.${target.hook}` : target.hook;
+      
+      // 寻找宿主项目：如果是 library 虚拟项目，尝试使用 "全局配置" 或从 nodePath 推断
+      const pdeProjectName = "全局配置"; 
+
+      pdeSyncScript = templates.render("push-library.js", {
+        ART_NAME: libraryName,
+        CODE: rhinoCode
+      });
+    } else {
       // 表单或应用 artName 逻辑修正
       // nodePath 格式: 補點原因維護/rhino 或 補點原因維護/browser
       const pathParts = target.nodePath.split("/");
@@ -186,9 +197,18 @@ export async function executePushPipeline(
     }
 
     // 5. 通过 PDE Bridge 注入数据库
+    if (dryRun) {
+      return {
+        content: [{
+          type: "text" as const,
+          text: `🔍 [Dry Run] 生成的 PDE 脚本:\n\n${pdeSyncScript}`
+        }]
+      };
+    }
+
     const res = await bridge.execute(pdeSyncScript);
     if (!res.success || res.value !== "SUCCESS") {
-      throw new Error(`PDE Sync 失败: ${res.error?.message || res.value}`);
+      throw new Error(`PDE Sync 失败: ${res.error?.message || (res.value === null ? "null" : res.value) || "No response value"}. Full Response: ${JSON.stringify(res)}`);
     }
 
     // 6. 清理缓存 (可选但建议)
