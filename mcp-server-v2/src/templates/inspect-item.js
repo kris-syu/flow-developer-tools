@@ -22,8 +22,10 @@
     var itms = TA.getArtFormItemList();
     var itm = null;
     for (var j = 0; j < itms.size(); j++) {
-      if (itms.get(j).getID().equals(itemID) || itms.get(j).getName().equals(itemID)) {
-        itm = itms.get(j); break;
+      var candidate = itms.get(j);
+      var accessName = String(candidate.getProperties().getProperty("name") || "");
+      if (candidate.getID().equals(itemID) || candidate.getName().equals(itemID) || accessName === itemID) {
+        itm = candidate; break;
       }
     }
     if (!itm) throw "Item not found: " + itemID;

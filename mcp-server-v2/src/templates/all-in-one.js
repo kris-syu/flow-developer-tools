@@ -157,7 +157,7 @@
       for (var j = 0; j < itms.size(); j++) {
         var itm = itms.get(j);
         var props = itm.getProperties();
-        var itemName = String(itm.getName());
+        var itemName = String(props.getProperty("name") || itm.getName() || "");
         if (GHOST_ITEMS[itemName]) continue;
 
         var bounds = String(props.getProperty("bounds") || "0,0,0,0").split(",");

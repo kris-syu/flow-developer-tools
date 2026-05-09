@@ -21,11 +21,16 @@ export interface UriParseResult {
  * 其中 hook 如果包含 $，则前部为 itemName
  */
 export function parseResourceUri(uri: string): UriParseResult {
-  const url = new URL(uri);
-  let pathStr = decodeURIComponent(url.pathname);
-  
-  // 移除前导斜杠和可能的 "pde-scripts/" 前缀
-  pathStr = pathStr.replace(/^\/pde-scripts\//, "/").replace(/^\/+/, "");
+  let pathStr = uri;
+  if (uri.startsWith("mcp://")) {
+    try {
+      const url = new URL(uri);
+      pathStr = decodeURIComponent(url.pathname).replace(/^\/pde-scripts\//, "/").replace(/^\/+/, "");
+    } catch (e) {
+      pathStr = uri.replace(/^mcp:\/\/pde-scripts\//, "").replace(/^\/+/, "");
+    }
+  }
+  pathStr = pathStr.replace(/^projects\//, "");
   const pathParts = pathStr.split("/");
   
   if (pathParts.length < 3) {
@@ -50,7 +55,12 @@ export function parseResourceUri(uri: string): UriParseResult {
   }
 
   const artifactType = pathParts[1];
-  const nodePath = pathParts.slice(2, pathParts.length - 1).join("/");
+  let nodePath = pathParts.slice(2, pathParts.length - 1).join("/");
+  
+  // 3. 增强：剥离 nodePath 结尾可能存在的 rhino/browser 环境后缀
+  // 因为 uriToLocalPath 会根据 hook 类型自动补全这些目录
+  nodePath = nodePath.replace(/\/+(rhino|browser)$/, "");
+
   const lastPart = pathParts[pathParts.length - 1].replace(".js", "");
 
   let itemName: string | undefined;
@@ -157,7 +167,7 @@ export class ShadowFS {
     
     // 如果 nodePath 已包含 rhino/browser 子路径，则不再添加
     var subfolder = "";
-    if (!t.nodePath.includes("/rhino") && !t.nodePath.includes("/browser")) {
+    if (!/\b(rhino|browser)\b/.test(t.nodePath)) {
       subfolder = isBrowser ? "browser" : "rhino";
     }
     // 如果已包含，则不添加 subfolder，避免路径重复

@@ -1,17 +1,15 @@
-/**
- * push-artifact.js — 推送表单脚本到 PDE
- *
- * 占位符：
- *   {{PROJECT_NAME}}
- *   {{ART_NAME}}
- *   {{ITEM_NAME}}
- *   {{HOOK}}
- *   {{HOOK_TYPE}} — "property", "method", "library"
- *   {{CODE}}
- */
-
-(function(prjName, artName, itemName, hook, hookType, code) {
+(function(base64Data) {
   try {
+    var raw = new java.lang.String(java.util.Base64.getDecoder().decode(base64Data), "UTF-8");
+    var params = JSON.parse(String(raw));
+    
+    var prjName = params.project;
+    var artName = params.artifact;
+    var itemName = params.item;
+    var hook = params.hook;
+    var hookType = params.type;
+    var code = params.code;
+
     var F = pde, M = F.getModel(), CI = F.getControlInterface(), PL = M.getProjectElmList(), PM = null;
     for (var i = 0; i < PL.size(); i++) {
       var PE = PL.get(i);
@@ -26,7 +24,6 @@
     var FL = TA.getArtFormItemList();
     var itm = null;
     
-    // 智能判定：如果 hook 名不是标准钩子，且 itemName 为 Form，则尝试寻找同名组件（针对 FScriptLibrary）
     var standardHooks = {
       "openFormAction":1,"openFormUIAction":1,"preAction":1,"postAction":1,"okAction":1,"closeFormAction":1,
       "onLoad":1,"onResize":1,"onMove":1,"onClose":1,"onHide":1,"onShow":1,"postJavaScript":1,"onUnload":1
@@ -39,7 +36,7 @@
           var fType = String(f.getProperties().getProperty("type") || "");
           if (fType.indexOf("FScriptLibrary") !== -1) {
             itm = f;
-            hookType = "library"; // 强制切换为库模式
+            hookType = "library";
             break;
           }
         }
@@ -50,15 +47,48 @@
       if (itemName === "Form") {
         for (var i = 0; i < FL.size(); i++) if (FL.get(i).getCmpType() == "LayerPane") { itm = FL.get(i); break; }
       } else {
-        for (var i = 0; i < FL.size(); i++) if (FL.get(i).getID() == itemName || FL.get(i).getName() == itemName) { itm = FL.get(i); break; }
+        for (var i = 0; i < FL.size(); i++) {
+          var f = FL.get(i);
+          if (f.getID() == itemName || f.getName() == itemName) { itm = f; break; }
+        }
+        if (!itm) {
+          for (var i = 0; i < FL.size(); i++) {
+            var f = FL.get(i);
+            var fType = String(f.getProperties().getProperty("type") || "");
+            if (fType.indexOf("FScriptLibrary") !== -1) {
+              if (f.getName() == itemName || f.getID() == itemName) { itm = f; break; }
+            }
+          }
+        }
       }
     }
     
-    if (!itm) return "ERROR: Item not found: " + itemName + " (Hook: " + hook + ")";
+    if (!itm) {
+      if (hookType === "library") {
+        // 自动创建缺失的脚本库组件
+        var nextId = 1;
+        for (var i = 0; i < FL.size(); i++) {
+          var idStr = String(FL.get(i).getID() || "");
+          if (idStr.indexOf("ITEM") === 0) {
+            var num = parseInt(idStr.substring(4));
+            if (num >= nextId) nextId = num + 1;
+          }
+        }
+        var newID = "ITEM" + nextId;
+        itm = new Packages.pe.pde.ArtFormItem(newID);
+        itm.setName(itemName);
+        itm.setCmpType("Javabeans");
+        itm.getProperties().setProperty("name", itemName);
+        itm.getProperties().setProperty("bounds", "0,0,0,0");
+        itm.getProperties().setProperty("type", "fcomponent.FScriptLibrary");
+        TA.addArtFormItem(itm);
+      } else {
+        return "ERROR: Item not found: " + itemName;
+      }
+    }
 
     if (hookType === "property") {
       itm.getProperties().setProperty(hook, code);
-      // 自动设置 Order 为 1，确保事件生效
       if (hook.indexOf("on") === 0) itm.getProperties().setProperty(hook + "Order", "1");
     } else if (hookType === "method") {
       var xml = String(itm.getProperties().getProperty("flowScript") || "");
@@ -68,36 +98,53 @@
       var encoded = java.util.Base64.getEncoder().encodeToString(new java.lang.String(code).getBytes("UTF-8"));
       
       var mName = hook;
-      if (hook === "action") mName = "actionPerformed";
-      else if (hook === "listSelection") mName = "valueChanged";
+      var esName = hook;
       
-      var knownHashes = {
-          "actionPerformed": -58531824,
-          "openFormAction": -525836778,
-          "openFormUIAction": -634281026,
-          "valueChanged": -2093122395,
-          "preAction": 2049586090,
-          "okAction": -529581678,
-          "postAction": 2062090458,
-          "closeFormAction": 383449406,
-          "editingStopped": -1331713028,
-          "editingCanceled": -1644781652
+      // Mapping: Method Name -> EventSet Name
+      var methodToEventSet = {
+          "actionPerformed": "action",
+          "valueChanged": "listSelection",
+          "editingStopped": "cellEditing",
+          "editingCanceled": "cellEditing"
       };
-      var hashVal = knownHashes[mName] || 0;
+      
+      if (methodToEventSet[hook]) {
+          esName = methodToEventSet[hook];
+          mName = hook;
+      } else {
+          // If hook is the EventSet name (old behavior), map to default Method
+          var eventSetToMethod = {
+              "action": "actionPerformed",
+              "listSelection": "valueChanged",
+              "cellEditing": "editingStopped"
+          };
+          if (eventSetToMethod[hook]) {
+              esName = hook;
+              mName = eventSetToMethod[hook];
+          }
+      }
+      
+      var hashVal = 0;
+      var knownHashes = {
+          "actionPerformed": -58531824, "openFormAction": -525836778, "openFormUIAction": -634281026,
+          "valueChanged": -2093122395, "preAction": 2049586090, "okAction": -529581678,
+          "postAction": 2062090458, "closeFormAction": 383449406, "editingStopped": -1331713028, "editingCanceled": -1644781652
+      };
+      hashVal = knownHashes[mName] || 0;
 
-      var esKey = 'name="' + hook + '"';
+      var esKey = 'name="' + esName + '"';
       if (xml.indexOf('<EventSet') > -1 && xml.indexOf(esKey) > -1) {
-           var esRegex = new RegExp('(<EventSet[^>]*name="' + hook + '"[^>]*>)([\\s\\S]*?)(<\\/EventSet>)');
+           var esRegex = new RegExp('(<EventSet[^>]*name="' + esName + '"[^>]*>)([\\s\\S]*?)(<\\/EventSet>)');
            xml = xml.replace(esRegex, function(match, p1, p2, p3) {
                if (p2.indexOf('name="' + mName + '"') > -1) {
                    return p1 + p2.replace(new RegExp('<Method[^>]*name="' + mName + '"[^>]*>[\\s\\S]*?<\\/Method>'), 
-                                         '<Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>') + p3;
+                                          '<Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>') + p3;
                } else {
                    return p1 + p2 + '\r\n        <Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>\r\n    ' + p3;
                }
            });
       } else {
-           var newEs = '    <EventSet name="' + hook + '">\r\n        <Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>\r\n    </EventSet>\r\n';
+           var newEs = '    <EventSet name="' + esName + '">\r\n        <Method hash="' + hashVal + '" name="' + mName + '">' + encoded + '</Method>\r\n    </EventSet>\r\n';
            xml = xml.replace("</Script>", newEs + "</Script>");
       }
       itm.getProperties().setProperty("flowScript", xml);
@@ -109,10 +156,8 @@
     PM.setProjectModify(true);
     if (M.saveDataToDB()) {
       CI.refresh();
-      try { CI.loadScriptViewerContent(); } catch(e) {}
-      try { CI.setOpenObject(TA); } catch(e) {}
       return "SUCCESS";
     }
     return "ERROR: Save failed";
   } catch(e) { return "ERROR: " + String(e); }
-})("{{PROJECT_NAME}}", "{{ART_NAME}}", "{{ITEM_NAME}}", "{{HOOK}}", "{{HOOK_TYPE}}", {{CODE}});
+})(ARG_BASE64);

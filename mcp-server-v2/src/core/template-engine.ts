@@ -17,7 +17,7 @@ export class TemplateEngine {
     const source = this.loadTemplate(templateName);
     let rendered = source;
     for (const [key, value] of Object.entries(vars)) {
-      rendered = rendered.replaceAll(`{{${key}}}`, value);
+      rendered = rendered.replaceAll(`{{${key}}}`, () => value);
     }
 
     const remaining = rendered.match(/\{\{[A-Z_]+\}\}/g);

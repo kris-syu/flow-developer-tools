@@ -196,7 +196,8 @@ async function writeProcessTree(
         .map(t => ({ to_node: t.to, to_name: nodeMap.get(t.to)?.name || (t.to.startsWith("End") ? "END" : "Unknown"), trigger_state: t.label, coj_id: t.coj }));
 
       if (routes_incoming.length || routes_outgoing.length) {
-        await writeYaml(nodeDir, "topology.yaml", { node_id: node.id, routes_incoming, routes_outgoing }, writtenFiles, writtenDirs, stats);
+        const header = "# [AI WARNING] This file is auto-generated. DO NOT modify manually.\n# Property updates should be done via 'update_property' tool.";
+        await writeYaml(nodeDir, "topology.yaml", { node_id: node.id, routes_incoming, routes_outgoing }, writtenFiles, writtenDirs, stats, header);
       }
 
       // 脚本
@@ -250,8 +251,9 @@ async function writeFormArtifacts(
 
     // fields.yaml
     if (formData.items.length) {
+      const header = "# [AI WARNING] This file is auto-generated. DO NOT modify manually.\n# Property updates should be done via 'update_property' tool.";
       await writeYaml(artDir, "fields.yaml",
-        buildFieldsYaml(formData.items), writtenFiles, writtenDirs, stats);
+        buildFieldsYaml(formData.items), writtenFiles, writtenDirs, stats, header);
     }
 
     // states.yaml
@@ -367,13 +369,20 @@ async function writeYaml(
   content: unknown,
   writtenFiles: Set<string>,
   writtenDirs: Set<string>,
-  stats: Record<string, number>
+  stats: Record<string, number>,
+  header?: string
 ): Promise<void> {
   const fullDir = path.normalize(dir);
   markDirWritten(fullDir, path.dirname(fullDir), writtenDirs); // Ensure parents are marked
   await fsPromises.mkdir(fullDir, { recursive: true });
   const fullPath = path.join(fullDir, filename);
-  await fsPromises.writeFile(fullPath, yaml.dump(content, { schema: yaml.JSON_SCHEMA }), "utf-8");
+  
+  let yamlStr = yaml.dump(content, { schema: yaml.JSON_SCHEMA });
+  if (header) {
+    yamlStr = header + "\n" + yamlStr;
+  }
+  
+  await fsPromises.writeFile(fullPath, yamlStr, "utf-8");
   writtenFiles.add(path.normalize(fullPath));
   stats.metadata++;
 }
@@ -462,6 +471,8 @@ function buildFieldsYaml(items: FormData["items"]): unknown[] {
   return fields.filter(f => {
     const n = f.name.toLowerCase();
     const t = (f.type || "").toLowerCase();
+    // 强制保留 FScriptLibrary
+    if (t.includes("fscriptlibrary")) return true;
     return !EXCLUDE_TYPES.some(e => n.includes(e) || t.includes(e));
   });
 }

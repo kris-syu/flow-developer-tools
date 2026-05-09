@@ -24,18 +24,34 @@
     var itms = TA.getArtFormItemList();
     var itm = null;
     for (var j = 0; j < itms.size(); j++) {
-      if (itms.get(j).getID().equals(itemID) || itms.get(j).getName().equals(itemID)) {
-        itm = itms.get(j); break;
+      var candidate = itms.get(j);
+      var accessName = String(candidate.getProperties().getProperty("name") || "");
+      if (candidate.getID().equals(itemID) || candidate.getName().equals(itemID) || accessName === itemID) {
+        itm = candidate; break;
       }
     }
     if (!itm) throw "Item not found: " + itemID;
 
-    itm.getProperties().setProperty(key, value);
+    // Consistency: sync name and accessName
+    if (key === "name" || key === "accessName") {
+        itm.getProperties().setProperty("name", value);
+        itm.getProperties().setProperty("accessName", value);
+        itm.setName(value);
+    } 
+    // Consistency: sync text and UTF-8text
+    else if (key === "text" || key === "UTF-8text") {
+        itm.getProperties().setProperty("text", value);
+        itm.getProperties().setProperty("UTF-8text", value);
+    } else {
+        itm.getProperties().setProperty(key, value);
+    }
     
     PM.updateArtifact(TA);
     PM.setProjectModify(true);
     if (M.saveDataToDB()) {
       CI.refresh();
+      // Attempt aggressive refresh of the project tree
+      if (typeof CI.refreshProjectTree === "function") CI.refreshProjectTree(PM.getProjectID());
       return "SUCCESS";
     }
     return "ERROR: Save failed";

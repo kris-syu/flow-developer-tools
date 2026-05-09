@@ -125,17 +125,13 @@ export async function executePushPipeline(
       let pendingText = "";
       const processedSegments: string[] = [];
       
-      console.log(`[DEBUG] segments length: ${segments.length}`);
       for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
         if (seg.type === "text") {
           pendingText += seg.content;
         } else {
-          console.log(`[DEBUG] processing tag: ${seg.tagName}, pendingText: ${JSON.stringify(pendingText)}`);
           const noise = isCommentNoise(pendingText);
-          console.log(`[DEBUG] isCommentNoise: ${noise}`);
           const codeToTranspile = noise ? seg.content : (pendingText + seg.content);
-          console.log(`[DEBUG] codeToTranspile: ${JSON.stringify(codeToTranspile)}`);
           const transpiled = rhinoTranspile(codeToTranspile);
           processedSegments.push(`{${seg.tagName}:\n${transpiled}\n}`);
           pendingText = "";
@@ -211,14 +207,18 @@ export async function executePushPipeline(
         }
       }
 
-      pdeSyncScript = templates.render("push-artifact.js", {
-        PROJECT_NAME: jsEsc(target.project),
-        ART_NAME: jsEsc(artName),
-        ITEM_NAME: jsEsc(finalItemName),
-        HOOK: jsEsc(finalHook),
-        HOOK_TYPE: jsEsc(hookType),
-        CODE: JSON.stringify(rhinoCode)
-      });
+    const payload = {
+      project: target.project,
+      artifact: artName,
+      item: finalItemName,
+      hook: finalHook,
+      type: hookType,
+      code: rhinoCode
+    };
+
+    const base64Payload = Buffer.from(JSON.stringify(payload)).toString("base64");
+    pdeSyncScript = templates.getRaw("push-artifact.js")
+      .replace("ARG_BASE64", JSON.stringify(base64Payload));
     }
 
     // 5. 通过 PDE Bridge 注入数据库
