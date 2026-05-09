@@ -1,4 +1,3 @@
-// src/tools/runtime/system-tools.ts
 import { z } from "zod";
 import { PaseBridge } from "../../core/pase-bridge.js";
 import { TomcatSpy } from "../../core/tomcat-spy.js";
@@ -28,5 +27,5 @@ export const generateSsoUrlTool = {
 
 export async function executeGenerateSsoUrl(params: any, tomcat: TomcatSpy) {
   const url = await tomcat.generateSsoUrl(params.loginName, params.targetId, params.targetType);
-  return { content: [{ type: "text" as const, text: `SSO URL: ${url}` }] };
+  return { content: [{ type: "text" as const, text: `SSO URL [v5-${new Date().getTime()}]: ${url}` }] };
 }
