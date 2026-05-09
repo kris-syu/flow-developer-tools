@@ -76,7 +76,14 @@
         }
         var newID = "ITEM" + nextId;
         var root = null;
-        for (var i = 0; i < FL.size(); i++) if (FL.get(i).getCmpType() == "LayerPane") { root = FL.get(i); break; }
+        for (var i = 0; i < FL.size(); i++) {
+          var f = FL.get(i);
+          var cmpType = String(f.getCmpType() || "");
+          var itemID = String(f.getID() || "");
+          if (cmpType == "LayerPane" || itemID == "ITEM1") { 
+            root = f; break; 
+          }
+        }
         
         itm = new Packages.pe.pde.ArtFormItem(newID);
         itm.setName(itemName);
@@ -85,24 +92,10 @@
         itm.getProperties().setProperty("bounds", "0,0,0,0");
         itm.getProperties().setProperty("type", "fcomponent.FScriptLibrary");
         
+        var pName = "FormLayerPane";
         if (root) {
           var pName = String(root.getProperties().getProperty("name") || "FormLayerPane");
           itm.getProperties().setProperty("parent", pName);
-          
-          // 更新父容器的矩阵
-          var matrix = String(root.getProperties().getProperty("childrenNameMatrix") || "[[],[]]");
-          try {
-             // 简单的字符串替换来插入新组件，避免 JSON.parse 兼容性问题
-             if (matrix.indexOf("[[") === 0) {
-               var insertPos = matrix.indexOf("]");
-               if (insertPos > 2) {
-                 matrix = matrix.substring(0, insertPos) + ',"' + itemName + '"' + matrix.substring(insertPos);
-               } else {
-                 matrix = "[[\"" + itemName + "\"]" + matrix.substring(insertPos);
-               }
-               root.getProperties().setProperty("childrenNameMatrix", matrix);
-             }
-          } catch(e) {}
         }
         
         TA.addArtFormItem(itm);
