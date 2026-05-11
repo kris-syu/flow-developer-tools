@@ -4,24 +4,61 @@
     var SLM = M.getScriptLibraryModel();
     if (!SLM) return "ERROR: ScriptLibraryModel not found";
     
-    var map = SLM.getScriptLibraryMap();
+    var segments = fullName.split('.');
+    var libName = segments.pop();
+    var currentFolder = SLM.getRoot();
+    
+    // 1. 递归进入/创建文件夹
+    for (var i = 0; i < segments.length; i++) {
+        var segName = segments[i];
+        var foundFolder = null;
+        var folderIds = currentFolder.getScriptFolderIdList();
+        if (folderIds) {
+          for (var j = 0; j < folderIds.size(); j++) {
+              var f = SLM.getScriptForderById(folderIds.get(j));
+              if (f && String(f.getName()).equals(segName)) {
+                  foundFolder = f;
+                  break;
+              }
+          }
+        }
+        
+        if (!foundFolder) {
+            foundFolder = new Packages.pe.pde.ScriptForder();
+            foundFolder.setName(segName);
+            foundFolder.setId(M.getNewID(18)); // 18 is SCF
+            foundFolder.setParentId(currentFolder.getId());
+            SLM.insertScriptForder(foundFolder);
+        }
+        currentFolder = foundFolder;
+    }
+    
+    // 2. 查找或创建 Library
     var targetLib = null;
-    var it = map.values().iterator();
-    while (it.hasNext()) {
-      var sl = it.next();
-      if (String(sl.getFullName()).equals(fullName)) {
-        targetLib = sl;
-        break;
+    var libIds = currentFolder.getScriptLibraryIdList();
+    if (libIds) {
+      for (var k = 0; k < libIds.size(); k++) {
+          var sl = SLM.getScriptLibraryById(libIds.get(k));
+          if (sl && String(sl.getName()).equals(libName)) {
+              targetLib = sl;
+              break;
+          }
       }
     }
     
-    if (!targetLib) return "ERROR: Script Library not found: " + fullName;
+    if (!targetLib) {
+        targetLib = new Packages.pe.pde.ScriptLibrary();
+        targetLib.setName(libName);
+        targetLib.setId(M.getNewID(17)); // 17 is SCL
+        targetLib.setParentId(currentFolder.getId());
+        SLM.insertScriptLibrary(targetLib);
+    }
 
+    // 3. 更新代码并保存
     targetLib.setScriptSource(code);
     SLM.updateScriptLibrary(targetLib);
     
     var saveOk = M.saveDataToDB();
-    // 强制转换为字符串，防止桥接层对 boolean/null 的解析歧义
-    return saveOk ? "SUCCESS" : "ERROR: Save failed (return=" + saveOk + ")";
+    return saveOk ? "SUCCESS" : "ERROR: Save failed";
   } catch(e) { return "ERROR: " + String(e); }
 })("{{ART_NAME}}", {{CODE}});
