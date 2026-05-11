@@ -190,8 +190,6 @@ export class ShadowFS {
       }
     }
 
-    if (t.hook === "postJavaScript") filename = "Shared_UI.js";
-
     const section = (t.artifactType === "應用程式" || t.nodePath.includes("FreqAp")) ? "應用程式" : "表單";
     return path.join(this.projectsRoot, t.project, section, t.nodePath, subfolder, filename);
   }

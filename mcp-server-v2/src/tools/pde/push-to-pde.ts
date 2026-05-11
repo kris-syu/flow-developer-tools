@@ -201,7 +201,7 @@ export async function executePushPipeline(
         finalHook = "action";        // FScriptLibrary 固定使用 action 属性
         hookType = "library";
       } else {
-        const propertyHooks = ["onLoad", "onResize", "onMove", "onClose", "onHide", "onShow"];
+        const propertyHooks = ["onLoad", "postJavaScript", "onUnload", "onResize", "onMove", "onClose", "onHide", "onShow"];
         if (propertyHooks.includes(target.hook)) {
           hookType = "property";
         }
