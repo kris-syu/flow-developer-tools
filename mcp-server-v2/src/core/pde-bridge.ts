@@ -50,10 +50,19 @@ export class PDEBridge {
     this.webAgendaBase = config?.webAgendaBase || process.env.WEB_AGENDA_BASE || "http://localhost:8080/WebAgenda";
   }
 
+  private executionQueue: Promise<any> = Promise.resolve();
+
   /**
    * 真正的执行入口，直接请求 Agent/Servlet 的 /api/mcp/execute
+   * 增加串行化队列，防止并发调用导致 PDE 模型保存冲突 (v4.6)
    */
   async execute(code: string): Promise<SpyResult> {
+    const task = () => this._doExecute(code);
+    this.executionQueue = this.executionQueue.then(task, task);
+    return this.executionQueue;
+  }
+
+  private async _doExecute(code: string): Promise<SpyResult> {
     return new Promise((resolve, reject) => {
       const payload = JSON.stringify({ code, timeout: Math.floor(this.timeoutMs / 1000) });
       const options = {
@@ -76,16 +85,16 @@ export class PDEBridge {
             try {
               resolve(JSON.parse(body));
             } catch (e) {
-              reject(new Error("Invalid JSON response: " + body));
+              resolve({ success: false, stdout: [], value: "Invalid JSON response: " + body });
             }
           } else {
-            reject(new Error(`Agent HTTP ${res.statusCode}: ${body}`));
+            resolve({ success: false, stdout: [], value: `Agent HTTP ${res.statusCode}: ${body}` });
           }
         });
       });
 
-      req.on("error", reject);
-      req.on("timeout", () => { req.destroy(); reject(new Error("AGENT_TIMEOUT")); });
+      req.on("error", (e) => resolve({ success: false, stdout: [], value: "Network Error: " + e.message }));
+      req.on("timeout", () => { req.destroy(); resolve({ success: false, stdout: [], value: "AGENT_TIMEOUT" }); });
       req.write(payload);
       req.end();
     });

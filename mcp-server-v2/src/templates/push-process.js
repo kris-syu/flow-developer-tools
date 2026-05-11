@@ -1,5 +1,5 @@
 /**
- * push-process.js — 推送流程节点脚本
+ * push-process.js — 推送流程节点脚本 (v4.5 - Fix Persistence)
  *
  * 占位符：
  *   {{PROJECT_NAME}}
@@ -7,40 +7,56 @@
  *   {{SETTER}} — e.g. setPreAction, setPostAction
  *   {{CODE}}
  */
-
 (function(prjName, nodeID, setter, code) {
   try {
     var F = pde, M = F.getModel(), CI = F.getControlInterface(), PL = M.getProjectElmList();
-    var node = null;
+    var node = null, targetPM = null;
+    
     for (var i = 0; i < PL.size(); i++) {
       var PE = PL.get(i);
       if (prjName && !PE.getName().equals(prjName)) continue;
       var pm = M.getProjectModel(PE.getID(), true);
-      var allProcs = [];
-      var addL = function(l) { if (l) { for (var k=0; k<l.size(); k++) allProcs.push(l.get(k)); } };
-      addL(typeof pm.getAllProcess === "function" ? pm.getAllProcess() : pm.getProElmList());
-      addL(typeof pm.getAllCountersign === "function" ? pm.getAllCountersign() : pm.getCountersignList());
-      addL(typeof pm.getAllIntegratedAuthorizationProcess === "function" ? pm.getAllIntegratedAuthorizationProcess() : pm.getIntegratedAuthorizationProcessList());
-      addL(typeof pm.getAllCreateProcess === "function" ? pm.getAllCreateProcess() : pm.getCreateProcessList());
-      addL(typeof pm.getAllCallProcess === "function" ? pm.getAllCallProcess() : null);
       
-      for (var j = 0; j < allProcs.length; j++) {
-        var p = allProcs[j];
-        if (String(p.getID()).equals(nodeID) || String(p.getName()).equals(nodeID)) {
-          node = p;
-          break;
+      var checkAndApply = function(list, updateMethod) {
+        if (!list) return false;
+        for (var k = 0; k < list.size(); k++) {
+          var p = list.get(k);
+          if (String(p.getID()).equals(nodeID) || String(p.getName()).equals(nodeID)) {
+            if (typeof p[setter] === "function") {
+              p[setter](code);
+              if (typeof pm[updateMethod] === "function") {
+                pm[updateMethod](p);
+              }
+              node = p;
+              return true;
+            }
+          }
         }
+        return false;
+      };
+
+      var found = checkAndApply(typeof pm.getAllProcess === "function" ? pm.getAllProcess() : pm.getProElmList(), "updateProcess")
+               || checkAndApply(typeof pm.getAllCountersign === "function" ? pm.getAllCountersign() : pm.getCountersignList(), "updateCountersign")
+               || checkAndApply(typeof pm.getAllIntegratedAuthorizationProcess === "function" ? pm.getAllIntegratedAuthorizationProcess() : pm.getIntegratedAuthorizationProcessList(), "updateIntegratedAuthorizationProcess")
+               || checkAndApply(typeof pm.getAllCreateProcess === "function" ? pm.getAllCreateProcess() : pm.getCreateProcessList(), "updateCreateProcess")
+               || checkAndApply(typeof pm.getAllCallProcess === "function" ? pm.getAllCallProcess() : null, "updateCallProcess");
+
+      if (found) {
+        targetPM = pm;
+        break;
       }
-      if (node) break;
     }
-    if (!node) return "ERROR: Node not found: " + nodeID;
     
-    if (typeof node[setter] === "function") {
-      node[setter](code);
-      M.saveDataToDB();
+    if (!node) return "ERROR: Node not found or setter not found: " + nodeID + "." + setter;
+    
+    // 强制标记项目已修改，否则 saveDataToDB 可能跳过该项目的持久化
+    targetPM.setProjectModify(true);
+    
+    var saveOk = M.saveDataToDB();
+    if (saveOk) {
       CI.refresh();
       return "SUCCESS";
     }
-    return "ERROR: Setter not found: " + setter;
+    return "ERROR: Save failed (return=" + saveOk + ")";
   } catch(e) { return "ERROR: " + String(e); }
 })("{{PROJECT_NAME}}", "{{NODE_ID}}", "{{SETTER}}", {{CODE}});
