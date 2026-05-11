@@ -556,12 +556,35 @@ Server.addExeLog("任务已执行");
  
  ---
  
- ## 12. SSO 认证深度原理
- 
- `SingleSignon.do` 接受加密 key。加密内容通过 Java 原生 `SecurityURL.encode()` 生成，包含以下明文参数：
- `loginName=<loginName>&checkpass=false&LOGIN_FROM_MAIL=true&action=<URL>`
- 
- Agentflow Web 侧接收到 Key 后，会解密并校验 `action` 指定的资源是否在当前用户的权限范围内。
+ ## 12. SSO 导航与跳转 (SSO Navigation & Jump Guide)
+
+### 12.1 SSO 原理与 URL 构造
+`SingleSignon.do` 接受加密后的 `key` 参数。加密内容必须包含以下字段：
+`loginName=<loginName>&checkpass=false&block=true&action=<RelativeURL>`
+
+- **block=true**: 强制锁定当前 Session 为 SSO 用户，跳过登录界面。
+- **action**: 跳转目标，必须是相对于 `WebAgenda/` 的路径（如 `/apeform.do?...`）。
+
+### 12.2 SSO 调试红线 (IMPORTANT)
+> [!CAUTION]
+> **账号权限限制**：
+> - **严禁使用 `administrator` 进行 SSO 测试**。系统安全策略会拦截高权限账号的隐藏登录，导致 `Login hidden fail` 或 `SSO not allowed` 错误。
+> - **推荐测试账号**：`F000026734` (或任何标准业务用户)。
+> - **环境要求**：生成链接后，请在 **无痕模式** 或 **非 admin 登录的浏览器** 中打开。
+
+### 12.3 快捷工具：generate_sso_url
+在 MCP Server 中集成了自动构造工具，屏蔽了复杂的加密细节：
+
+| 参数 | 说明 | 示例 |
+| :--- | :--- | :--- |
+| `loginName` | 业务账号 LoginID | `F000026734` |
+| `targetType` | 跳转目标类型 | `standalone_app`, `task`, `workflow` |
+| `targetId` | 目标唯一标识 | 对应的 `FreID` (如 `FAP...`) 或 `TaskID` |
+
+### 12.4 常见故障排查
+- **500 BeanUtils 错误**: 通常是由于 URL 包含未转义的换行符或 Key 格式非法。确保使用工具生成的完整链接。
+- **跳转后白屏**: 通常是 i18n 缺失（PDE 未维护对应的语系文字），并非 SSO 失败。
+- **登录页面弹出**: 检查 Key 是否过期，或当前浏览器是否已登录了互斥的账号（如 admin）。
  
  ## 13. 函式库管理与信任层级 (Library Trust Hierarchy)
 
@@ -642,4 +665,30 @@ Database.once("AF40_MT")
 
 ---
 
-*本文档最后更新于 2026-04-25。*
+## 14. PDE UI 注入规范 (PDE UI Injection Standards)
+
+### 14.1 组件挂载准则 (Mounting Rules)
+为了保证 AI 自动注入的组件不破坏 PDE 的 UI 树及布局，必须遵循以下层级规范：
+
+- **parent 属性**: 所有新注入的组件（如 `FScriptLibrary`）必须设置 `parent` 属性，通常指向根容器 `ITEM1` (AccessName: `FormLayerPane`)。这确保了组件在 PDE 左侧树状图中处于正确层级。
+- **childrenNameMatrix (布局矩阵)**:
+  - **视觉组件** (如 Button, Text): **必须**加入父容器的 `childrenNameMatrix` 字符串中。否则 PDE 虽然在树里能看到它，但在画布上不会渲染。
+  - **逻辑组件** (如 `FScriptLibrary`): **严禁**进入 `childrenNameMatrix`。逻辑组件没有视觉表现，强行加入布局矩阵会导致 PDE 渲染引擎尝试寻找其坐标而引发异常，表现为 UI 树崩溃或被空白 Pane 覆盖。
+
+### 14.2 ID 与命名分配
+- **ItemID**: 采用 `ITEM` + `MaxID+1` 格式。系统会自动扫描当前 Artifact 下所有 ITEM 编号并取最大值递增，确保 ID 唯一且不冲突。
+- **AccessName**: 注入时会自动将 AccessName 设为与脚本名（或组件名）一致，便于在 `FormAPI` 中通过 `Form.getComponent("Name")` 直接引用。
+
+### 14.4 UI 稳健性黑科技：牺牲根节点 (Sacrificial Root)
+自 v4.4 起，为了解决 PDE 引擎在处理 `ArtFormItemList` 时由于 `size - 1` 边界 Bug 导致的 `FormLayerPane` 重复生成（嵌套白框）问题，采用以下策略：
+1. **强制置底**：将 Artifact 中的 `FormLayerPane` (ITEM1) 的 `Order` 设为 `0`，并强制将其移动到 `ArtFormItemList` Vector 的**绝对末位**。
+2. **利用 Bug 规避**：引擎在加载时会跳过末位元素，从而跳过 Artifact 中的根节点定义。
+3. **引擎补全**：引擎发现缺失显式根节点后，会根据 Default 模板生成唯一且稳定的默认根节点。
+4. **结果**：实现“唯一根节点 + 库组件 (9999) 正常加载”的完美平衡。
+
+### 15. I18n 语系管理
+- **同步工具**：使用 `sync_multi_lang` 工具快速将 `ZH_CN` 的修改同步至 `ZH_TW` 和 `EN`。
+- **物理表**：数据存储在 `{ArtID}_Multi` 表中，字段对应 `ZH_CN`, `ZH_TW`, `EN`。
+- **Base64**：表内文字通常采用 Base64 编码，同步时直接进行字段赋值即可。
+
+*本文档最后更新于 2026-05-11。*
