@@ -532,15 +532,26 @@ function buildFieldsYaml(items: FormData["items"]): unknown[] {
     };
   });
 
-  // 5. 过滤装饰性组件
+  // 5. 过滤并按视觉位置排序: Top -> Bottom, Left -> Right
   const EXCLUDE_TYPES = ["rectangle", "line", "shape", "separator", "layerpane", "hline", "vline", "buttongroup"];
-  return fields.filter(f => {
+  const filtered = fields.filter(f => {
     const n = f.name.toLowerCase();
     const t = (f.type || "").toLowerCase();
     if (t.includes("fscriptlibrary")) return true;
     // 允许 Panel 出现在输出中，因为用户说 fields.yaml 需要支持记录 Panel
     if (t.includes("panel")) return true; 
     return !EXCLUDE_TYPES.some(e => n.includes(e) || t.includes(e));
+  });
+
+  return filtered.sort((a: any, b: any) => {
+    const [ax, ay] = a.bounds;
+    const [bx, by] = b.bounds;
+    // 如果纵坐标差距小于 15px，视为同一行，按横坐标排序
+    if (Math.abs(ay - by) < 15) {
+        return ax - bx;
+    }
+    // 否则按纵坐标排序
+    return ay - by;
   });
 }
 
