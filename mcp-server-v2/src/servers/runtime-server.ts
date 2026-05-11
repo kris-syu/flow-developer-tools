@@ -20,6 +20,7 @@ import { sqlQueryTool, executeSqlQuery } from "../tools/runtime/sql-query.js";
 import { startWorkflowTool, executeStartWorkflow } from "../tools/runtime/workflow.js";
 import { searchOrgTool, executeSearchOrg, getOrgDetailsTool, executeGetOrgDetails, getManagerChainTool, executeGetManagerChain } from "../tools/runtime/org-tools.js";
 import { clearCacheTool, executeClearCache, generateSsoUrlTool, executeGenerateSsoUrl } from "../tools/runtime/system-tools.js";
+import { syncMultiLangTool, executeSyncMultiLang } from "../tools/runtime/i18n-tools.js";
 import { registerRebuildServer } from "../tools/pde/rebuild-server.js";
 
 async function main() {
@@ -91,6 +92,11 @@ async function main() {
   server.tool(generateSsoUrlTool.name, generateSsoUrlTool.description, generateSsoUrlTool.schema, async (args) => {
     checkHealth();
     return await executeGenerateSsoUrl(args, tomcat);
+  });
+
+  server.tool(syncMultiLangTool.name, syncMultiLangTool.description, syncMultiLangTool.schema, async (args) => {
+    checkHealth();
+    return await executeSyncMultiLang(args, db);
   });
 
   const transport = new StdioServerTransport();
