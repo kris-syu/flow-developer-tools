@@ -44,8 +44,8 @@ scratch/
 **/scratch/
 
 # Agentflow Data
-projects/.DS_Store
-library/.DS_Store
+projects/
+library/
 
 # IDE / Tool Configs
 .claude/
