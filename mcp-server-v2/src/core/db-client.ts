@@ -17,11 +17,20 @@ export class DbClient {
     };
   }
 
-  async query(sqlText: string): Promise<any[]> {
+  async query(sqlText: string, params: any[] = []): Promise<any[]> {
     if (!this.pool || !this.pool.connected) {
       this.pool = await new sql.ConnectionPool(this.getConfig()).connect();
     }
-    const result = await this.pool.request().query(sqlText);
+    const request = this.pool.request();
+    if (params && params.length > 0) {
+      params.forEach((val, idx) => {
+        request.input(`p${idx}`, val);
+      });
+      // Replace ? with @p0, @p1...
+      let i = 0;
+      sqlText = sqlText.replace(/\?/g, () => `@p${i++}`);
+    }
+    const result = await request.query(sqlText);
     return result.recordset || [];
   }
 

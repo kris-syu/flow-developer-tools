@@ -1,6 +1,7 @@
+// projects/push-artifact.js (Template)
 (function(base64Data) {
   try {
-    var raw = new java.lang.String(java.util.Base64.getDecoder().decode(base64Data), "UTF-8");
+    var raw = new java.lang.String(java.util.Base64.getMimeDecoder().decode(base64Data), "UTF-8");
     var params = JSON.parse(String(raw));
     
     var prjName = params.project;
@@ -65,39 +66,26 @@
     
     if (!itm) {
       if (hookType === "library") {
-        // 自动创建缺失的脚本库组件
-        var nextId = 1;
-        for (var i = 0; i < FL.size(); i++) {
-          var idStr = String(FL.get(i).getID() || "");
-          if (idStr.indexOf("ITEM") === 0) {
-            var num = parseInt(idStr.substring(4));
-            if (num >= nextId) nextId = num + 1;
-          }
+        var maxId = 0;
+        for (var j = 0; j < FL.size(); j++) {
+            var idStr = String(FL.elementAt(j).getID() || "");
+            if (idStr.indexOf("ITEM") === 0) {
+                var num = parseInt(idStr.substring(4), 10);
+                if (!isNaN(num) && num > maxId) maxId = num;
+            }
         }
-        var newID = "ITEM" + nextId;
-        var root = null;
-        for (var i = 0; i < FL.size(); i++) {
-          var f = FL.get(i);
-          var cmpType = String(f.getCmpType() || "");
-          var itemID = String(f.getID() || "");
-          if (cmpType == "LayerPane" || itemID == "ITEM1") { 
-            root = f; break; 
-          }
-        }
-        
+        var newID = "ITEM" + (maxId + 1);
+
         itm = new Packages.pe.pde.ArtFormItem(newID);
-        itm.setName(itemName);
         itm.setCmpType("Javabeans");
-        itm.getProperties().setProperty("name", itemName);
-        itm.getProperties().setProperty("bounds", "0,0,0,0");
-        itm.getProperties().setProperty("type", "fcomponent.FScriptLibrary");
+        itm.setName(itemName);
+        var p = new java.util.Properties();
+        p.setProperty("id", newID);
+        p.setProperty("accessName", itemName);
+        p.setProperty("type", "fcomponent.FScriptLibrary");
+        p.setProperty("isJsp", "true");
         
-        var pName = "FormLayerPane";
-        if (root) {
-          var pName = String(root.getProperties().getProperty("name") || "FormLayerPane");
-          itm.getProperties().setProperty("parent", pName);
-        }
-        
+        itm.setProperties(p);
         TA.addArtFormItem(itm);
       } else {
         return "ERROR: Item not found: " + itemName;
@@ -117,7 +105,6 @@
       var mName = hook;
       var esName = hook;
       
-      // Mapping: Method Name -> EventSet Name
       var methodToEventSet = {
           "actionPerformed": "action",
           "valueChanged": "listSelection",
@@ -129,7 +116,6 @@
           esName = methodToEventSet[hook];
           mName = hook;
       } else {
-          // If hook is the EventSet name (old behavior), map to default Method
           var eventSetToMethod = {
               "action": "actionPerformed",
               "listSelection": "valueChanged",
@@ -167,7 +153,38 @@
       itm.getProperties().setProperty("flowScript", xml);
     } else if (hookType === "library") {
       itm.getProperties().setProperty("UTF-8action", code);
+      itm.getProperties().setProperty("action", code);
+      itm.setOrder("9999");
+      itm.getProperties().setProperty("order", "9999");
     }
+
+    // High-Integrity Hierarchy Stabilization (v4.4)
+    // Rule: FormLayerPane must be the sacrificial last element (Order 0, last in Vector)
+    // Rule: Libraries must be at the beginning (Order 9999)
+    for (var k = 0; k < FL.size(); k++) {
+      var f = FL.elementAt(k);
+      if (f.getCmpType().equals("LayerPane")) {
+        f.setOrder("0");
+      } else if (String(f.getProperties().getProperty("type") || "").indexOf("FScriptLibrary") !== -1) {
+        f.setOrder("9999");
+      } else {
+        var ord = parseInt(f.getOrder(), 10);
+        if (isNaN(ord) || ord < 1) f.setOrder("1");
+      }
+    }
+    
+    // Stable Sort to move LayerPane to the end
+    java.util.Collections.sort(FL, new Packages.pe.pde.ArtifactFormItemCreateOrderComparator());
+    
+    // Handle tie-breaks for multiple Order 0 items: ensure LayerPane is absolute last
+    var rootItem = null;
+    for (var l = FL.size() - 1; l >= 0; l--) {
+      if (FL.elementAt(l).getCmpType().equals("LayerPane")) {
+        rootItem = FL.remove(l);
+        break;
+      }
+    }
+    if (rootItem) FL.add(rootItem);
 
     PM.updateArtifact(TA);
     PM.setProjectModify(true);
