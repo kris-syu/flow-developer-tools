@@ -378,6 +378,10 @@ async function writeYaml(
   const fullPath = path.join(fullDir, filename);
   
   let yamlStr = yaml.dump(content, { schema: yaml.JSON_SCHEMA });
+  
+  // 优化：将 bounds 和 rel_bounds 转换为简洁的一行格式 [x, y, w, h]
+  yamlStr = yamlStr.replace(/(bounds|rel_bounds):\n\s+- (-?\d+)\n\s+- (-?\d+)\n\s+- (-?\d+)\n\s+- (-?\d+)/g, '$1: [$2, $3, $4, $5]');
+
   if (header) {
     yamlStr = header + "\n" + yamlStr;
   }
@@ -388,22 +392,62 @@ async function writeYaml(
 }
 
 function buildFieldsYaml(items: FormData["items"]): unknown[] {
-  // 识别标签组件，用于推断字段 Label
-  const labels = items.filter(i => {
-    const type = (i.type || "").toLowerCase();
-    const comp = (i.component || "").toLowerCase();
-    const name = i.name.toLowerCase();
-    const text = (i.text || "").trim();
-    const isLabel = type === "label" || comp === "label" || name.includes("label") || name.includes("lbl");
-    const isDefault = /^(label|lbl|textfield|button|panel|rectangle|line)\d+$/i.test(name);
-    return isLabel && (text.length > 0 || !isDefault);
+  // 1. 建立组件映射 (通过名称和 ID)
+  const nameMap = new Map<string, any>();
+  const idMap = new Map<string, any>();
+  for (const item of items) {
+    nameMap.set(item.name, item);
+    idMap.set(item.id, item);
+  }
+
+  // 2. 解析绝对坐标 (递归累加 Parent 偏移)
+  const resolved = items.map(i => {
+    let absX = i.x || 0;
+    let absY = i.y || 0;
+    let current = i;
+    const pathSet = new Set<string>();
+    
+    // 递归查找父容器坐标
+    while (current.parent && current.parent !== "FormLayerPane" && current.parent !== "Form") {
+      // 处理 dot 路径 parent (如 FormLayerPane.pnlTitle)
+      const segments = current.parent.split('.');
+      const parentName = segments[segments.length - 1];
+      
+      if (pathSet.has(parentName)) break;
+      pathSet.add(parentName);
+      
+      const parentItem = nameMap.get(parentName);
+      if (parentItem) {
+        absX += (parentItem.x || 0);
+        absY += (parentItem.y || 0);
+        current = parentItem;
+      } else {
+        break;
+      }
+    }
+    return { ...i, absX, absY };
   });
 
-  const fields = items.map(i => {
+  // 3. 识别标签、容器和障碍物 (Rectangle)
+  const isLabelType = (i: any) => {
+    const t = (i.type || "").toLowerCase();
+    const c = (i.component || "").toLowerCase();
+    const n = i.name.toLowerCase();
+    const txt = (i.text || "").trim();
+    const isL = t.includes("label") || c.includes("label") || n.includes("label") || n.includes("lbl");
+    const isD = /^(label|lbl|textfield|button|panel|rectangle|line)\d+$/i.test(n);
+    return isL && (txt.length > 0 || !isD);
+  };
+
+  const labels = resolved.filter(isLabelType);
+  const rectangles = resolved.filter(i => (i.type || "").toLowerCase().includes("rectangle"));
+
+  // 4. 字段处理与标签推断
+  const fields = resolved.map(i => {
     const name = i.name.toLowerCase();
     const type = (i.type || "").toLowerCase();
     const comp = (i.component || "").toLowerCase();
-    const isLabel = type === "label" || comp === "label" || name.includes("label");
+    const isLabel = isLabelType(i);
     
     const inferred = isLabel ? undefined : (() => {
       let minWeight = Infinity;
@@ -412,36 +456,56 @@ function buildFieldsYaml(items: FormData["items"]): unknown[] {
       for (const lbl of labels) {
         if (lbl.id === i.id) continue;
         
-        // 1. Grid-based distance (row/col)
-        if (typeof i.row === 'number' && typeof lbl.row === 'number' && i.row === lbl.row) {
-           if (typeof i.col === 'number' && typeof lbl.col === 'number') {
-              const colDiff = i.col - lbl.col;
-              if (colDiff > 0 && colDiff < 3) {
-                  const w = colDiff * 10; 
-                  if (w < minWeight) { 
-                      minWeight = w; 
-                      best = { text: lbl.text || lbl.name, id: lbl.id, name: lbl.name }; 
-                  }
-              }
-           }
+        // 准则 A: 容器隔离 (必须在同一个 Parent 下，或者 Parent 就是该容器)
+        if (lbl.parent !== i.parent) continue;
+
+        // 准则 B: 障碍物检测 (Rectangle 阻断)
+        const hasBarrier = rectangles.some(r => {
+            if (r.parent !== i.parent) return false;
+            // 忽略太小的矩形（可能是标签背景或装饰）
+            if (r.width < 150 && r.height < 100) return false;
+
+            // 使用中心点判定，避免边缘重叠导致的误阻断
+            const iCX = i.absX + i.width / 2;
+            const iCY = i.absY + i.height / 2;
+            const lCX = lbl.absX + lbl.width / 2;
+            const lCY = lbl.absY + lbl.height / 2;
+
+            const iIn = iCX >= r.absX && iCX <= r.absX + r.width && iCY >= r.absY && iCY <= r.absY + r.height;
+            const lIn = lCX >= r.absX && lCX <= r.absX + r.width && lCY >= r.absY && lCY <= r.absY + r.height;
+            return iIn !== lIn;
+        });
+        if (hasBarrier) continue;
+
+        // 准则 C: 距离计算 (基于绝对坐标)
+        const dx = i.absX - (lbl.absX + lbl.width); // 标签在左侧
+        const dy = i.absY - lbl.absY;
+        
+        // 简化：优先考虑水平左侧，其次是垂直上方
+        let weight = 2.0;
+        const dist = Math.sqrt(Math.pow(i.absX - lbl.absX, 2) + Math.pow(i.absY - lbl.absY, 2));
+
+        // 准则 C1: 水平对齐优先 (同一行)
+        if (Math.abs(dy) < 12) {
+          if (dx >= 0) {
+            weight = 0.1; // 同行左侧 (极高优先级，哪怕距离远)
+          } else {
+            weight = 3.0; // 同行右侧 (极低优先级)
+          }
+        } 
+        // 准则 C2: 紧邻左上方
+        else if (dx >= 0 && dx < 100 && dy > 0 && dy < 50) {
+            weight = 0.5; 
+        }
+        // 准则 C3: 正上方
+        else if (dy > 0 && dy < 50 && Math.abs(i.absX - lbl.absX) < 20) {
+            weight = 0.8;
         }
 
-        // 2. Pixel-based distance
-        const icx = (i.x || 0) + (i.width || 0) / 2;
-        const icy = (i.y || 0) + (i.height || 0) / 2;
-        const lcx = (lbl.x || 0) + (lbl.width || 0) / 2;
-        const lcy = (lbl.y || 0) + (lbl.height || 0) / 2;
-        const dx = icx - lcx;
-        const dy = icy - lcy;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        
-        let weight = 2.0;
-        if (dx > 0 && Math.abs(dy) < 20) weight = 0.5; // Left
-        else if (dy > 0 && Math.abs(dx) < 20) weight = 0.8; // Above
-        else if (dx > 0 && dy > 0) weight = 1.0; // Left-Above
-
         const weightedDist = dist * weight;
-        if (weightedDist < minWeight && dist < 400) {
+        // 同行标签的距离限制放宽到 800
+        const maxDist = Math.abs(dy) < 12 ? 800 : 500;
+        if (weightedDist < minWeight && dist < maxDist) {
           minWeight = weightedDist;
           best = { text: lbl.text || lbl.name, id: lbl.id, name: lbl.name };
         }
@@ -455,7 +519,9 @@ function buildFieldsYaml(items: FormData["items"]): unknown[] {
       text: i.text || undefined,
       type: i.type,
       db_info: i.db_info || undefined,
-      bounds: [i.x, i.y, i.width, i.height],
+      bounds: [i.absX, i.absY, i.width, i.height], // 输出绝对坐标
+      rel_bounds: [i.x, i.y, i.width, i.height],   // 保留原始相对坐标
+      parent: i.parent !== "FormLayerPane" ? i.parent : undefined,
       taborder: (i.taborder !== undefined && i.taborder !== -1) ? i.taborder : undefined,
       columns: i.columns || undefined,
       inferred_label: inferred ? { 
@@ -466,13 +532,14 @@ function buildFieldsYaml(items: FormData["items"]): unknown[] {
     };
   });
 
-  // 过滤容器和装饰性组件
-  const EXCLUDE_TYPES = ["rectangle", "line", "shape", "separator", "layerpane", "hline", "vline", "panel", "buttongroup"];
+  // 5. 过滤装饰性组件
+  const EXCLUDE_TYPES = ["rectangle", "line", "shape", "separator", "layerpane", "hline", "vline", "buttongroup"];
   return fields.filter(f => {
     const n = f.name.toLowerCase();
     const t = (f.type || "").toLowerCase();
-    // 强制保留 FScriptLibrary
     if (t.includes("fscriptlibrary")) return true;
+    // 允许 Panel 出现在输出中，因为用户说 fields.yaml 需要支持记录 Panel
+    if (t.includes("panel")) return true; 
     return !EXCLUDE_TYPES.some(e => n.includes(e) || t.includes(e));
   });
 }

@@ -178,6 +178,7 @@
           row: Number(props.getProperty("row") || 0),
           col: Number(props.getProperty("col") || 0),
           taborder: Number(props.getProperty("taborder") || -1),
+          parent: String(props.getProperty("parent") || "FormLayerPane"),
           component: (typeof itm.getComponent === "function") ? String(itm.getComponent() || "") : String(props.getProperty("component") || ""),
           events: {}
         };
