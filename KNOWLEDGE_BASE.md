@@ -20,13 +20,13 @@
 
 1.  **業務專案 (Business Projects)**
     - **本地路徑**：`/projects/{ProjectName}/`
-    - **URI 路由**：`mcp://pde-scripts/{ProjectName}/{ArtifactType}/{NodePath}/{Hook}.js`
+    - **URI 路由**：`af://{ProjectName}/{ArtifactType}/{NodePath}/{Hook}.js` (推薦) 或 `mcp://pde-scripts/...`
     - **職責**：存放特定業務流程、表單元件的私有邏輯。
     - **同步**：使用 `pull_project` 和 `push_to_pde`。
 
 2.  **全局函式庫 (Global Libraries)**
     - **本地路徑**：`/library/{package/path}/{ClassName}.js`
-    - **URI 路由**：`mcp://pde-scripts/library/{package/path}/{ClassName}.js`
+    - **URI 路由**：`af://library/{package/path}/{ClassName}.js`
     - **職責**：存放跨專案共享的通用 Logic、工具類、Polyfills。
     - **同步**：`library` 在 MCP 內部被視為一個**平級的、固定名稱為 `library` 的虛擬專案**。
 
@@ -332,6 +332,8 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
     - **元数据重建**：`pull_project` 强制重写 `meta.yaml`, `topology.yaml`, `fields.yaml` 等元数据文件，确保本地语义环境最新。
     - **入口/出口追踪**：`pull_project` 会自动识别流程的 `entry_node_id` 与 `exit_node_ids` 并写入 `meta.yaml`。
     - **语义化状态**：拓扑中的 START 链接会自动解析为 `trigger_state: Initialization`，更符合业务直觉。
+    - **虚拟清空 (Virtual Clear)**：`push_to_pde` 支持 `code: ""` 参数。执行时将直接向 PDE 注入空代码，并自动执行“本地物理删除 (Unlink)”，无需预先创建物理文件。
+    - **URI 协议宽容度**：系统原生支持 `af://` (语义推荐) 和 `mcp://` 协议头，自动剥离前缀并精准定位物理资源。
 
 ### 5.2 本地目录结构 (Mapping Strategy)
 
@@ -691,4 +693,4 @@ Database.once("AF40_MT")
 - **物理表**：数据存储在 `{ArtID}_Multi` 表中，字段对应 `ZH_CN`, `ZH_TW`, `EN`。
 - **Base64**：表内文字通常采用 Base64 编码，同步时直接进行字段赋值即可。
 
-*本文档最后更新于 2026-05-11。*
+*本文档最后更新于 2026-05-14。*
