@@ -59,15 +59,55 @@
       if (nt === "CreateProcess") nt = "CallProcess";
       
       var tbl = getTable(nt);
-      var isAuto = (typeof p.getAutoExec === "function") ? (String(p.getAutoExec()) === "true") : false;
-      var isSign = (typeof p.isProSign === "function") ? p.isProSign() : false;
-      var policy = (typeof p.getRoleAssignPolicy === "function") ? String(p.getRoleAssignPolicy() || "") : "";
+      function safeGet(obj, methodName) {
+        try {
+          if (typeof obj[methodName] === "function") {
+            var val = obj[methodName]();
+            if (val === null || val === undefined) return undefined;
+            // String-Bridge: 强制先转字符串，再根据内容还原 JS 原生类型
+            var s = String(val);
+            if (s === "true") return true;
+            if (s === "false") return false;
+            if (/^-?\d+(\.\d+)?$/.test(s)) return Number(s);
+            return s;
+          }
+        } catch(e) {}
+        return undefined;
+      }
+
+      var props = {};
+      var checkMethods = [
+        ["auto_exec", "getAutoExec"],
+        ["pro_sign", "isProSign"],
+        ["multi_signer", "isGroupSign"],
+        ["allow_add_sign", "isAllowAddSign"],
+        ["assign_policy", "getRoleAssignPolicy"]
+      ];
       
+      for (var mIdx = 0; mIdx < checkMethods.length; mIdx++) {
+        var m = checkMethods[mIdx];
+        var val = safeGet(p, m[1]);
+        if (val !== undefined && val !== "" && val !== false) {
+          props[m[0]] = val;
+        }
+      }
+
+      var rules = [];
+      if (typeof p.getRules === "function") {
+        var rVec = p.getRules();
+        if (rVec) {
+          for (var rIdx = 0; rIdx < rVec.size(); rIdx++) {
+            rules.push(String(rVec.get(rIdx).toString()));
+          }
+        }
+      }
+
       res.nodes.push({
         id: pID, name: String(p.getName()),
         parentID: (typeof p.getParentID === "function") ? String(p.getParentID() || "ROOT") : "ROOT",
         type: nt, table: tbl,
-        auto_exec: isAuto, pro_sign: isSign, assign_policy: policy
+        properties: props,
+        rules: rules.length ? rules : undefined
       });
       
       res.processes[pID] = {
@@ -77,7 +117,7 @@
         timeoutAction:      (typeof p.getTimeoutAction === "function")      ? String(p.getTimeoutAction() || "")      : "",
         dispatchAction:     (typeof p.getDispatchAction === "function")     ? String(p.getDispatchAction() || "")     : "",
         endConditionScript: (typeof p.getEndConditionScript === "function") ? String(p.getEndConditionScript() || "") : "",
-        is_auto: isAuto
+        is_auto: !!props.auto_exec
       };
       if (tbl === "Iap_GenInf") {
           if (typeof p.getStartAction === "function") res.processes[pID].startAction = String(p.getStartAction() || "");
