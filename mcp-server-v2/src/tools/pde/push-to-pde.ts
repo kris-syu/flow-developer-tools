@@ -18,12 +18,12 @@ export function registerPushToPde(server: McpServer, bridge: PDEBridge, shadow: 
     "  4) 更新 sync_log.json",
     {
       resourceUri: z.string().describe("目标虚拟 URI，指定写入位置"),
+      code: z.string().optional().describe("直接推送的代码内容。若传空字符串則清空 PDE 脚本。若不传则从本地读取。"),
       clearCacheAfterPush: z.boolean().optional().default(true).describe("推送成功后是否自动清理 PASE 缓存"),
       dryRun: z.boolean().optional().default(false).describe("若为 true，只执行本地存档和 Babel 转译，不写入 PDE")
     },
     async (params) => {
       checkHealth();
-      // 不再接收 code 参数，始终从本地文件读取
       return await executePushPipeline(params, bridge, shadow, templates);
     }
   );
@@ -33,26 +33,40 @@ export function registerPushToPde(server: McpServer, bridge: PDEBridge, shadow: 
  * 推送核心流水线: Local ES6+ -> Transpile -> PDE Bridge -> Update SyncLog
  */
 export async function executePushPipeline(
-  params: { resourceUri: string; clearCacheAfterPush?: boolean; dryRun?: boolean },
+  params: { resourceUri: string; code?: string; clearCacheAfterPush?: boolean; dryRun?: boolean },
   bridge: PDEBridge,
   shadow: ShadowFS,
   templates: TemplateEngine
 ) {
-  const { resourceUri, clearCacheAfterPush, dryRun } = params;
+  const { resourceUri, code, clearCacheAfterPush, dryRun } = params;
   const target = parseResourceUri(resourceUri);
   const localPath = shadow.uriToLocalPath(target);
   const jsEsc = (s: string) => JSON.stringify(s).slice(1, -1);
   
-  // 从本地文件读取代码
-  var codeToPush = await shadow.readIfExists(localPath);
-  if (!codeToPush || !codeToPush.trim()) {
-    throw new Error(`本地文件不存在: ${localPath}`);
+  // 1. 获取要推送的源码
+  let codeToPush: string;
+  if (code !== undefined) {
+    // 优先使用直接传入的代码 (支持空字符串清空)
+    codeToPush = code;
+  } else {
+    // 回退到本地文件读取
+    const diskCode = await shadow.readIfExists(localPath);
+    if (diskCode === null) {
+      throw new Error(`本地文件不存在且未提供直接代码: ${localPath}`);
+    }
+    codeToPush = diskCode;
   }
 
-  // 2. 本地 Shadow 存档 (ES6+ 源码)
-  // 这是同步的真源，必须优先成功
-  var oldContent = await shadow.readIfExists(localPath);
-  await shadow.writeScript(target.project, localPath, codeToPush, target.nodeId || "");
+  // 2. 本地 Shadow 存档 (同步真源)
+  // 若代码为空，执行清理：删除本地文件
+  const oldContent = await shadow.readIfExists(localPath);
+  if (codeToPush === "") {
+    if (fs.existsSync(localPath)) {
+      fs.unlinkSync(localPath);
+    }
+  } else {
+    await shadow.writeScript(target.project, localPath, codeToPush, target.nodeId || "");
+  }
 
   try {
 
@@ -114,52 +128,53 @@ export async function executePushPipeline(
       }
     }
 
-    // 3. 处理段落：为了 PDE 相容性，若存在标签，则所有内容必须包裹在标签内
+    // 3. 处理段落：转译 (若代码为空，则跳过转译直接使用空串)
     let rhinoCode = "";
-    const hasTags = segments.some(s => s.type === "tag");
-
-    if (!hasTags) {
-      rhinoCode = rhinoTranspile(codeToPush);
+    if (codeToPush.trim() === "") {
+      rhinoCode = "";
     } else {
-      const isCommentNoise = (s: string) => /^\s*(\/\*\*|\/\*|\*\/|\s|\*)*\s*$/.test(s);
-      let pendingText = "";
-      const processedSegments: string[] = [];
-      
-      for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        if (seg.type === "text") {
-          pendingText += seg.content;
-        } else {
-          const noise = isCommentNoise(pendingText);
-          const codeToTranspile = noise ? seg.content : (pendingText + seg.content);
-          const transpiled = rhinoTranspile(codeToTranspile);
-          processedSegments.push(`{${seg.tagName}:\n${transpiled}\n}`);
-          pendingText = "";
+      const hasTags = segments.some(s => s.type === "tag");
+      if (!hasTags) {
+        rhinoCode = rhinoTranspile(codeToPush);
+      } else {
+        const isCommentNoise = (s: string) => /^\s*(\/\*\*|\/\*|\*\/|\s|\*)*\s*$/.test(s);
+        let pendingText = "";
+        const processedSegments: string[] = [];
+        
+        for (let i = 0; i < segments.length; i++) {
+          const seg = segments[i];
+          if (seg.type === "text") {
+            pendingText += seg.content;
+          } else {
+            const noise = isCommentNoise(pendingText);
+            const codeToTranspile = noise ? seg.content : (pendingText + seg.content);
+            const transpiled = rhinoTranspile(codeToTranspile);
+            processedSegments.push(`{${seg.tagName}:\n${transpiled}\n}`);
+            pendingText = "";
+          }
         }
-      }
-      // 如果最后还有剩余文本，且不是纯注释噪音，并入最后一个标签（如果有的话）
-      if (pendingText.trim() && !isCommentNoise(pendingText)) {
+        // 如果最后还有剩余文本，且不是纯注释噪音，并入最后一个标签（如果有的话）
+        if (pendingText.trim() && !isCommentNoise(pendingText)) {
+          if (processedSegments.length > 0) {
+            const lastIdx = processedSegments.length - 1;
+            const lastTag = processedSegments[lastIdx];
+            const tagMatch = lastTag.match(/^\{([A-Z0-9_]+):([\s\S]*)\}$/);
+            if (tagMatch) {
+              const tagName = tagMatch[1];
+              const content = tagMatch[2].replace(/\n\}$/, "");
+              processedSegments[lastIdx] = `{${tagName}:\n${content}\n${rhinoTranspile(pendingText)}\n}`;
+            }
+          } else {
+            rhinoCode = rhinoTranspile(pendingText);
+            if (target.artifactType === "Process" || target.artifactType === "流程") {
+              rhinoCode = `{ALL:\n${rhinoCode}\n}`;
+            }
+          }
+        }
+        
         if (processedSegments.length > 0) {
-          const lastIdx = processedSegments.length - 1;
-          const lastTag = processedSegments[lastIdx];
-          // 拆开最后一个标签，塞进去再封起来
-          const tagMatch = lastTag.match(/^\{([A-Z0-9_]+):([\s\S]*)\}$/);
-          if (tagMatch) {
-            const tagName = tagMatch[1];
-            const content = tagMatch[2].replace(/\n\}$/, ""); // 移除结尾的 \n}
-            processedSegments[lastIdx] = `{${tagName}:\n${content}\n${rhinoTranspile(pendingText)}\n}`;
-          }
-        } else {
-          rhinoCode = rhinoTranspile(pendingText);
-          // 流程节点强制套 ALL 标签: {ALL:\ncontent\n}
-          if (target.artifactType === "Process" || target.artifactType === "流程") {
-            rhinoCode = `{ALL:\n${rhinoCode}\n}`;
-          }
+          rhinoCode = processedSegments.join("");
         }
-      }
-      
-      if (processedSegments.length > 0) {
-        rhinoCode = processedSegments.join("");
       }
     }
 

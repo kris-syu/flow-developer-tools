@@ -22,13 +22,11 @@ export interface UriParseResult {
  */
 export function parseResourceUri(uri: string): UriParseResult {
   let pathStr = uri;
-  if (uri.startsWith("mcp://")) {
-    try {
-      const url = new URL(uri);
-      pathStr = decodeURIComponent(url.pathname).replace(/^\/pde-scripts\//, "/").replace(/^\/+/, "");
-    } catch (e) {
-      pathStr = uri.replace(/^mcp:\/\/pde-scripts\//, "").replace(/^\/+/, "");
-    }
+  if (uri.startsWith("mcp://") || uri.startsWith("af://")) {
+    // 剥离协议头和重复的斜杠
+    pathStr = uri.replace(/^(mcp:\/\/|af:\/\/)/, "").replace(/^\/+/, "");
+    // 如果包含 /pde-scripts/ 路径也一并剥离
+    pathStr = pathStr.replace(/^pde-scripts\//, "");
   }
   pathStr = pathStr.replace(/^projects\//, "");
   const pathParts = pathStr.split("/");
