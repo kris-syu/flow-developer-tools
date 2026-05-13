@@ -17,6 +17,8 @@ Agentflow scripts run on an ancient Java Rhino engine. Although the MCP Server a
 - **Object/Array**: No destructuring, no spread operator `...`.
 - **Array Methods**: Forbidden: `forEach`, `map`, `filter`, `reduce` (unless polyfilled).
 - **JSON**: No native `JSON` object. Use `com.flowring.shenzhen.shim.JSON.parse()` and `JSON.stringify()`.
+- **String Comparison**: Forbidden `===` / `!==`. Always use `.equals()` / `.equalsIgnoreCase()`. Rhino may return Java String or JS String, `===` always returns `false`.
+- **loadLibrary in Form ScriptLibrary**: `loadLibrary` must be placed **inside** each function that uses it. Never place at the top level of a `FScriptLibrary$*.js` file—top-level `loadLibrary` in ScriptLibrary is ineffective.
 
 ### API & Component Usage (Strict Verification)
 - **Documentation First**: Before using any `FormAPI`, `ServerAPI`, or `fcomponent` method, you **MUST** use the **Agentflow-Doc** server. Run `search_docs` or `inspect_doc` (specifying `ns: pase|wfci`) to verify the exact method signature. Never rely on general memory.
