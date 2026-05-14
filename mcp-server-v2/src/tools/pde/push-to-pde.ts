@@ -181,8 +181,20 @@ export async function executePushPipeline(
     // 4. 构建 PDE 注入脚本
     let pdeSyncScript = "";
     if (target.artifactType === "Process" || target.artifactType === "流程") {
-      const setter = target.hook === "preAction" ? "setPreAction" : "setPostAction";
+      const HOOK_TO_SETTER: Record<string, string> = {
+        preAction: "setPreAction",
+        postAction: "setPostAction",
+        autoAction: "setAction",
+        dispatchAction: "setDispatchAction",
+        startAction: "setStartAction",
+        endAction: "setEndAction",
+        timeoutAction: "setTimeoutAction",
+        endConditionScript: "setEndConditionScript"
+      };
+
+      const setter = HOOK_TO_SETTER[target.hook] || "setPostAction";
       const nodeId = target.nodeId || target.nodePath.split("/").pop() || "";
+
       pdeSyncScript = templates.render("push-process.js", {
         PROJECT_NAME: jsEsc(target.project),
         NODE_ID: jsEsc(nodeId),
