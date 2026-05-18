@@ -7,6 +7,10 @@ import { PDEBridge } from "../../core/pde-bridge.js";
 import { ShadowFS, parseResourceUri } from "../../core/shadow-fs.js";
 import { TemplateEngine } from "../../core/template-engine.js";
 import { rhinoTranspile } from "../../core/rhino-babel.js";
+// 模块级防抖状态（10 秒合并清理）
+let debounceTimer: NodeJS.Timeout | null = null;
+const pendingClearTargets = new Set<"ARTIFACT" | "PROCESS">();
+const pendingPushUris = new Set<string>();
 
 export function registerPushToPde(server: McpServer, bridge: PDEBridge, shadow: ShadowFS, templates: TemplateEngine, checkHealth: () => void) {
   server.tool(
@@ -259,19 +263,85 @@ export async function executePushPipeline(
     }
 
     const res = await bridge.execute(pdeSyncScript);
-    if (!res.success || res.value !== "SUCCESS") {
-      throw new Error(`PDE Sync 失败: ${res.error?.message || (res.value === null ? "null" : res.value) || "No response value"}. Full Response: ${JSON.stringify(res)}`);
+    if (!res.success) {
+      throw new Error(`PDE Sync 失败: ${res.error?.message || "No response error"}`);
     }
 
-    // 6. 清理缓存 (可选但建议)
+    let isSuccess = false;
+    let isNewlyBound = false;
+
+    if (res.value) {
+      if (res.value === "SUCCESS") {
+        isSuccess = true;
+      } else {
+        try {
+          const parsed = JSON.parse(res.value);
+          if (parsed && parsed.status === "SUCCESS") {
+            isSuccess = true;
+            isNewlyBound = !!parsed.isNewlyBound;
+          }
+        } catch (e) {
+          // Fallback if string is not valid JSON
+        }
+      }
+    }
+
+    if (!isSuccess) {
+      throw new Error(`PDE Sync 失败: ${res.value || "No response value"}. Full Response: ${JSON.stringify(res)}`);
+    }
+
+    const isProcess = target.artifactType === "Process" || target.artifactType === "流程";
+
+    // 6. 精准防抖清理缓存 (10 秒防抖)
     if (clearCacheAfterPush) {
-      await bridge.execute("Packages.pe.pase.ServerAPI.clearCache();");
+      const cacheType = isProcess ? "PROCESS" : "ARTIFACT";
+      pendingClearTargets.add(cacheType);
+      pendingPushUris.add(resourceUri);
+      
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+      }
+      
+      debounceTimer = setTimeout(async () => {
+        const targets = Array.from(pendingClearTargets);
+        const uris = Array.from(pendingPushUris);
+        pendingClearTargets.clear();
+        pendingPushUris.clear();
+        debounceTimer = null;
+        
+        const targetsStr = targets.join(", ");
+        const urisStr = uris.map(uri => `    * ${uri}`).join("\n");
+        const logMsg = `[Agentflow-MCP] Auto cleared Tomcat cache:\n  - Cache Targets: ${targetsStr}\n  - Updated Items:\n${urisStr}`;
+        const escapedMsg = JSON.stringify(logMsg).slice(1, -1);
+        
+        for (const targetType of targets) {
+          const clearScript = `(function() {
+            try {
+              var wfci = Packages.com.flowring.WebSystem.getWFCI();
+              if (wfci) {
+                wfci.clearCache("${targetType}");
+                wfci.addInfoLog("${escapedMsg}");
+                return "SUCCESS";
+              }
+              return "NO_WFCI";
+            } catch(e) {
+              return "ERROR: " + e.toString();
+            }
+          })()`;
+          await bridge.executeTomcat(clearScript).catch(() => {});
+        }
+      }, 10000);
+    }
+
+    let suggestionText = "";
+    if (isNewlyBound) {
+      suggestionText += `\n\n⚠️  [JSP 编译警告] 检测到该元件是首次绑定 Action。请告知用户手动重新生成该表单 of JSP！`;
     }
 
     return {
       content: [{
         type: "text" as const,
-        text: `✅ 脚本推送成功：${resourceUri}\n本地 Shadow 已更新。`
+        text: `✅ 脚本推送成功：${resourceUri}\n本地 Shadow 已更新。已注册 10 秒后自动清理 Tomcat 缓存。${suggestionText}`
       }]
     };
 

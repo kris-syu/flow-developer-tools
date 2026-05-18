@@ -19,22 +19,41 @@ export class PaseBridge {
   async clearCache(target: "pase" | "tomcat-form" | "all"): Promise<string> {
     const results: string[] = [];
     
-    if (target === "pase" || target === "all") {
-      const script = `Packages.pe.pase.ServerAPI.clearCache(); "OK"`;
-      const res = await this.bridge.execute(script);
-      results.push(res.success ? "PASE:SUCCESS" : `PASE:FAILED(${res.error?.message || "unknown"})`);
-    }
-    
-    if (target === "tomcat-form" || target === "all") {
+    const clearTomcatCache = async (type: "ARTIFACT" | "PROCESS"): Promise<string> => {
+      const script = `(function() {
+        try {
+          var wfci = Packages.com.flowring.WebSystem.getWFCI();
+          if (wfci) {
+            wfci.clearCache("${type}");
+            return "SUCCESS";
+          }
+          return "NO_WFCI";
+        } catch(e) {
+          return "ERROR: " + e.toString();
+        }
+      })()`;
       try {
-        // 使用预定义的端点
-        await this.bridge.httpGet("/mcp_cache.jsp?action=clear-web-form");
-        results.push("TOMCAT:SUCCESS");
+        const res = await this.bridge.executeTomcat(script);
+        if (res.success && res.value === "SUCCESS") {
+          return `TOMCAT_${type}:SUCCESS`;
+        }
+        return `TOMCAT_${type}:FAILED(${res.value || "unknown"})`;
       } catch (e: any) {
-        results.push(`TOMCAT:FAILED(${e.message})`);
+        return `TOMCAT_${type}:FAILED(${e.message})`;
       }
+    };
+
+    if (target === "tomcat-form" || target === "all") {
+      const tomcatRes = await clearTomcatCache("ARTIFACT");
+      results.push(tomcatRes);
     }
-    
+
+    if (target === "pase" || target === "all") {
+      const tomcatRes = await clearTomcatCache("PROCESS");
+      results.push(tomcatRes);
+    }
+
     return results.join(" | ");
   }
 }
+

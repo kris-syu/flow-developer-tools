@@ -92,15 +92,17 @@
       }
     }
 
+    var isNewlyBound = false;
+
     if (hookType === "property") {
+      var oldProp = String(itm.getProperties().getProperty(hook) || "");
+      if (oldProp.trim().length === 0 && code && code.trim().length > 0) {
+        isNewlyBound = true;
+      }
       itm.getProperties().setProperty(hook, code);
       if (hook.indexOf("on") === 0) itm.getProperties().setProperty(hook + "Order", "1");
     } else if (hookType === "method") {
       var xml = String(itm.getProperties().getProperty("flowScript") || "");
-      if (!xml || xml.trim().length == 0) {
-          xml = '<?xml version="1.0" encoding="UTF-8"?>\r\n<Script version="2.0" saveVersion="3.0">\r\n</Script>\r\n';
-      }
-      var encoded = java.util.Base64.getEncoder().encodeToString(new java.lang.String(code).getBytes("UTF-8"));
       
       var mName = hook;
       var esName = hook;
@@ -127,6 +129,17 @@
           }
       }
       
+      if (!xml || xml.indexOf('name="' + mName + '"') === -1) {
+        if (code && code.trim().length > 0) {
+          isNewlyBound = true;
+        }
+      }
+
+      if (!xml || xml.trim().length == 0) {
+          xml = '<?xml version="1.0" encoding="UTF-8"?>\r\n<Script version="2.0" saveVersion="3.0">\r\n</Script>\r\n';
+      }
+      var encoded = java.util.Base64.getEncoder().encodeToString(new java.lang.String(code).getBytes("UTF-8"));
+      
       var hashVal = 0;
       var knownHashes = {
           "actionPerformed": -58531824, "openFormAction": -525836778, "openFormUIAction": -634281026,
@@ -152,6 +165,10 @@
       }
       itm.getProperties().setProperty("flowScript", xml);
     } else if (hookType === "library") {
+      var oldLib = String(itm.getProperties().getProperty("UTF-8action") || "");
+      if (oldLib.trim().length === 0 && code && code.trim().length > 0) {
+        isNewlyBound = true;
+      }
       itm.getProperties().setProperty("UTF-8action", code);
       itm.getProperties().setProperty("action", code);
       itm.setOrder("9999");
@@ -190,7 +207,10 @@
     PM.setProjectModify(true);
     if (M.saveDataToDB()) {
       CI.refresh();
-      return "SUCCESS";
+      return JSON.stringify({
+        status: "SUCCESS",
+        isNewlyBound: isNewlyBound
+      });
     }
     return "ERROR: Save failed";
   } catch(e) { return "ERROR: " + String(e); }
