@@ -369,7 +369,26 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 | :--- | :--- | :--- |
 | `fields.yaml` | `ART*_Form` 深度解析 | 包含 ID, Name, Text, Type, Bounds, TabOrder。对于 Table 组件，还包含嵌套的 `columns` 定义。 |
 | `states.yaml` | `Art_State` 表 | 表单可能的所有流转状态枚举。 |
-| `topology.yaml` | `Pro_Lnk` + `Con_Term` | 节点进出连线、触发状态（如 Initialization）及 COJ 关联。 |
+| `topology.yaml` | `Pro_Lnk` + `Con_Term` | 节点流入流出拓扑线、关联状态 ID 以及对应的路由判断规则。 |
+
+### 5.4.1 `topology.yaml` 路由与判断规则规约
+
+自 v4.0 版本起，为了紧密契合 Agentflow 的业务概念并降低认知负载，`topology.yaml` 舍弃了引擎底层的嵌套结构（如 `cond_info` 和 `condID`），采用了完全扁平化的路由映射设计：
+
+1. **业务语义对齐**：在 Agentflow 体系中，流程图中连接两个节点的“连线”其本质就是表单的“状态”（`Art_State`）。当流程从 A 节点流入 B 节点时，实际触发了该状态的变动。
+2. **扁平化结构模式**：
+   - 属性直接平铺在流入/流出列表的各路由节点下。
+   - `routes_incoming` (流入) 与 `routes_outgoing` (流出) 包含以下统一字段：
+     *  `from_node` / `to_node`: 起始或目标节点的 PDE 物理 ID（如 `PRO...` / `IAP...` / `Call...` / `End...`）。
+     *  `from_name` / `to_name`: 语义化的节点名称（如 `申請人填單`、`call( 資料需求申請 )` 或 `END`）。
+     *  `state_id`: 该连线关联的表单状态 ID (`AST...`)。
+     *  `trigger_state`: 该连线关联的触发状态名称（如 `需要資料簽核`）。
+     *  `is_reject`: 是否为退回/拒绝线（布尔值，在 PDE 勾选「退回」时为 `true`）。
+     *  `condition`: **判断规则条件表达式** (String，对应底层的 `Art_State.Condition`)。如果在流程线的条件编辑器中配置了判定（如 `chkNeedData == true`），该表达式会以明文形式暴露在此。如无判定则不输出。
+3. **获取及同步原理**：
+   - **底层映射**：`ProcessLink.getCondTermID()` $\rightarrow$ 获得 `CojID` $\rightarrow$ 通过 `CondTerm.getArtStateIDList()` $\rightarrow$ 得到状态 ID。
+   - **判定条件提取**：通过反射在 JVM 运行时从 `ProjectModel` 获取到 `pe.pde.ArtState` 实体，调用 `getCondition()` 拿到配置的判定规则。
+   - **安全红线**：`topology.yaml` 为 **唯读 (Read-Only) 文件**，用于 AI 认知流程拓扑与流转关系。修改本地 `topology.yaml` 并不会将路由拓扑回写进 PDE 数据库。如需修改流转判定，必须在 PDE 流程图中手动调整。
 
 ---
 
