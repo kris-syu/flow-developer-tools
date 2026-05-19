@@ -182,6 +182,16 @@ async function writeProcessTree(
         meta.approval_rules = (node as any).rules.map((r: string, idx: number) => parseIapRule(r, idx));
       }
 
+      if ((node as any).roles) {
+        meta.roles = (node as any).roles;
+      }
+      if ((node as any).goback_settings) {
+        meta.goback_settings = (node as any).goback_settings;
+      }
+      if ((node as any).prosign_settings) {
+        meta.prosign_settings = (node as any).prosign_settings;
+      }
+
       const scripts = data.processes[node.id];
       if (scripts) {
         if (scripts.entry_node_id) meta.entry_node_id = scripts.entry_node_id;
@@ -190,13 +200,61 @@ async function writeProcessTree(
       await writeYaml(nodeDir, "meta.yaml", meta, writtenFiles, writtenDirs, stats);
 
       // 拓扑
-      const routes_incoming = data.topology
-        .filter(t => t.to === node.id)
-        .map(t => ({ from_node: t.from, from_name: nodeMap.get(t.from)?.name || "START", trigger_state: t.label }));
-      
-      const routes_outgoing = data.topology
-        .filter(t => t.from === node.id)
-        .map(t => ({ to_node: t.to, to_name: nodeMap.get(t.to)?.name || (t.to.startsWith("End") ? "END" : "Unknown"), trigger_state: t.label, coj_id: t.coj }));
+      const routes_incoming: any[] = [];
+      for (const t of data.topology) {
+        if (t.to === node.id) {
+          const condStates = (t as any).condInfo?.states || [];
+          if (condStates.length > 0) {
+            for (const s of condStates) {
+              routes_incoming.push({
+                from_node: t.from,
+                from_name: nodeMap.get(t.from)?.name || "START",
+                state_id: s.id,
+                trigger_state: s.name,
+                is_reject: s.isReject,
+                condition: s.condition || undefined
+              });
+            }
+          } else {
+            routes_incoming.push({
+              from_node: t.from,
+              from_name: nodeMap.get(t.from)?.name || "START",
+              state_id: "",
+              trigger_state: t.label,
+              is_reject: false,
+              condition: undefined
+            });
+          }
+        }
+      }
+
+      const routes_outgoing: any[] = [];
+      for (const t of data.topology) {
+        if (t.from === node.id) {
+          const condStates = (t as any).condInfo?.states || [];
+          if (condStates.length > 0) {
+            for (const s of condStates) {
+              routes_outgoing.push({
+                to_node: t.to,
+                to_name: nodeMap.get(t.to)?.name || (t.to.startsWith("End") ? "END" : "Unknown"),
+                state_id: s.id,
+                trigger_state: s.name,
+                is_reject: s.isReject,
+                condition: s.condition || undefined
+              });
+            }
+          } else {
+            routes_outgoing.push({
+              to_node: t.to,
+              to_name: nodeMap.get(t.to)?.name || (t.to.startsWith("End") ? "END" : "Unknown"),
+              state_id: "",
+              trigger_state: t.label,
+              is_reject: false,
+              condition: undefined
+            });
+          }
+        }
+      }
 
       if (routes_incoming.length || routes_outgoing.length) {
         await writeYaml(nodeDir, "topology.yaml", { node_id: node.id, routes_incoming, routes_outgoing }, writtenFiles, writtenDirs, stats);

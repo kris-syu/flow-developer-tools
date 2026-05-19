@@ -102,12 +102,118 @@
         }
       }
 
+      // 提取关卡负责人 (Roles)
+      var roles = [];
+      if (typeof p.getRoleIDList === "function") {
+        var rVec = p.getRoleIDList();
+        if (rVec) {
+          for (var rIdx = 0; rIdx < rVec.size(); rIdx++) {
+            var r = rVec.get(rIdx);
+            if (r) {
+              roles.push({
+                name: String(r.toString() || ""),
+                function: String(r.getFunction() || ""),
+                param1: String(r.getParam1() || ""),
+                param2: String(r.getParam2() || "")
+              });
+            }
+          }
+        }
+      }
+
+      // 提取退回功能设定 (GoBackTo)
+      var allowGoBackTo = false;
+      if (typeof p.isAllowGoBackTo === "function") {
+        allowGoBackTo = !!p.isAllowGoBackTo();
+      }
+      var goBackToProList = [];
+      if (typeof p.getGoBackToProList === "function") {
+        var gbVec = p.getGoBackToProList();
+        if (gbVec) {
+          for (var gIdx = 0; gIdx < gbVec.size(); gIdx++) {
+            goBackToProList.push(String(gbVec.get(gIdx) || ""));
+          }
+        }
+      }
+      var goBackToLocaleInfo = {};
+      if (typeof p.getGoBackToLocaleInfo === "function") {
+        var gbLoc = p.getGoBackToLocaleInfo();
+        if (gbLoc) {
+          var itGb = gbLoc.entrySet().iterator();
+          while (itGb.hasNext()) {
+            var entry = itGb.next();
+            var key = String(entry.getKey());
+            var val = entry.getValue();
+            var valObj = {};
+            if (val instanceof java.util.Properties || val instanceof java.util.Map || val instanceof java.util.HashMap) {
+              var pIt = val.entrySet().iterator();
+              while (pIt.hasNext()) {
+                var pEntry = pIt.next();
+                valObj[String(pEntry.getKey())] = String(pEntry.getValue());
+              }
+            } else {
+              valObj = String(val || "");
+            }
+            goBackToLocaleInfo[key] = valObj;
+          }
+        }
+      }
+
+      // 提取一般签核关卡设定 (ProSign)
+      var isProSign = false;
+      if (typeof p.isProSign === "function") {
+        isProSign = !!p.isProSign();
+      }
+      var proSignStateList = [];
+      if (typeof p.getProSignStateList === "function") {
+        var psVec = p.getProSignStateList();
+        if (psVec) {
+          for (var psIdx = 0; psIdx < psVec.size(); psIdx++) {
+            proSignStateList.push(String(psVec.get(psIdx) || ""));
+          }
+        }
+      }
+      var proSignStateLocaleInfo = {};
+      if (typeof p.getProSignStateLocaleInfo === "function") {
+        var psLoc = p.getProSignStateLocaleInfo();
+        if (psLoc) {
+          var itPs = psLoc.entrySet().iterator();
+          while (itPs.hasNext()) {
+            var entry = itPs.next();
+            var key = String(entry.getKey());
+            var val = entry.getValue();
+            var valObj = {};
+            if (val instanceof java.util.Properties || val instanceof java.util.Map || val instanceof java.util.HashMap) {
+              var pIt = val.entrySet().iterator();
+              while (pIt.hasNext()) {
+                var pEntry = pIt.next();
+                valObj[String(pEntry.getKey())] = String(pEntry.getValue());
+              }
+            } else {
+              valObj = String(val || "");
+            }
+            proSignStateLocaleInfo[key] = valObj;
+          }
+        }
+      }
+
       res.nodes.push({
         id: pID, name: String(p.getName()),
         parentID: (typeof p.getParentID === "function") ? String(p.getParentID() || "ROOT") : "ROOT",
         type: nt, table: tbl,
         properties: props,
-        rules: rules.length ? rules : undefined
+        rules: rules.length ? rules : undefined,
+        roles: roles.length ? roles : undefined,
+        goback_settings: allowGoBackTo ? {
+          allow: allowGoBackTo,
+          targets: goBackToProList,
+          locales: goBackToLocaleInfo
+        } : undefined,
+        prosign_settings: isProSign ? {
+          allow: isProSign,
+          states: proSignStateList,
+          locales: proSignStateLocaleInfo
+        } : undefined
       });
       
       res.processes[pID] = {
@@ -299,43 +405,100 @@
       res.forms[aID] = aData;
     }
 
-    // 3. 拓扑遍历 (略，参考 v1)
-    var resolveLabel = function(condID, isStart) {
-      if (!condID) return isStart ? "Initialization" : "AUTO";
-      var cond = pm.getCondTerm(condID);
-      if (!cond) return isStart ? "Initialization" : "AUTO";
-      var states = cond.getArtStateIDList();
-      if (states && states.size() > 0) {
-        var sID = states.get(0);
-        if (typeof pm.getArtStateName === "function") {
-           var name = pm.getArtStateName(sID);
-           if (name) return String(name);
-        }
-        var aID = "ART" + sID.substring(3);
-        var art = pm.getArtifactMap().get(aID);
-        if (art) {
-          var state = art.getArtState(sID);
-          if (state) return String(state.getName() || "AUTO");
-        }
+    // 3. 拓扑遍历 (利用节点层反射，提取所有 ProcessLink)
+    var getField = function(obj, name) {
+      var cls = obj.getClass();
+      while (cls !== null) {
+        try {
+          var f = cls.getDeclaredField(name);
+          if (f) {
+            f.setAccessible(true);
+            return f.get(obj);
+          }
+        } catch(ex) {}
+        cls = cls.getSuperclass();
       }
+      return null;
+    };
+
+    var resolveCondInfo = function(condID) {
+      var info = {
+        condID: condID ? String(condID) : "",
+        label: "AUTO",
+        states: []
+      };
+      if (!condID) return info;
+      var cond = pm.getCondTerm(condID);
+      if (!cond) return info;
       if (typeof cond.getName === "function") {
          var n = cond.getName();
-         if (n && n !== "null") return String(n);
+         if (n && n !== "null") info.label = String(n);
       }
-      return isStart ? "Initialization" : "AUTO";
+      var states = cond.getArtStateIDList();
+      if (states && states.size() > 0) {
+        for (var sIdx = 0; sIdx < states.size(); sIdx++) {
+          var sID = String(states.get(sIdx));
+          var stateObj = { id: sID, name: "", isReject: false, condition: "" };
+          
+          var state = null;
+          if (typeof pm.getArtState === "function") {
+             state = pm.getArtState(sID);
+          } else if (typeof pm.getArtifactState === "function") {
+             state = pm.getArtifactState(sID);
+          }
+          
+          if (state) {
+             stateObj.name = String(state.getName() || "");
+             stateObj.isReject = typeof state.isReject === "function" ? !!state.isReject() : false;
+             stateObj.condition = typeof state.getCondition === "function" ? String(state.getCondition() || "") : "";
+          } else {
+             if (typeof pm.getArtStateName === "function") {
+                stateObj.name = String(pm.getArtStateName(sID) || "");
+             }
+          }
+          info.states.push(stateObj);
+        }
+        if (info.states.length > 0 && info.states[0].name) {
+          info.label = info.states[0].name;
+        }
+      }
+      return info;
     };
 
     var links = [];
-    if (typeof pm.getFlowLinkList === 'function' && pm.getFlowLinkList()) {
-      var fl = pm.getFlowLinkList();
-      for (var i = 0; i < fl.size(); i++) {
-        var l = fl.get(i);
-        var condID = (typeof l.getCojID === 'function') ? String(l.getCojID() || "") : "";
-        links.push({ 
-          from: String(l.getFromID()), to: String(l.getToID()), 
-          label: resolveLabel(condID, false), 
-          coj: condID
-        });
+    var seenLinks = {};
+    for (var i = 0; i < allProcs.length; i++) {
+      var p = allProcs[i];
+      var lists = [
+        getField(p, "m_fromStartLinkList"),
+        getField(p, "m_toLinkList")
+      ];
+      for (var listIdx = 0; listIdx < lists.length; listIdx++) {
+        var list = lists[listIdx];
+        if (list) {
+          for (var j = 0; j < list.size(); j++) {
+            var l = list.get(j);
+            if (l) {
+              var fromID = String(l.getFromProcessID() || "");
+              var toID = String(l.getToProcessID() || "");
+              var condID = String(l.getCondTermID() || "");
+              if (fromID && toID) {
+                var linkKey = fromID + "->" + toID;
+                if (!seenLinks[linkKey]) {
+                  seenLinks[linkKey] = true;
+                  var condInfo = resolveCondInfo(condID);
+                  links.push({
+                    from: fromID,
+                    to: toID,
+                    label: condInfo.label,
+                    coj: condID,
+                    condInfo: condInfo
+                  });
+                }
+              }
+            }
+          }
+        }
       }
     }
     res.topology = links;
