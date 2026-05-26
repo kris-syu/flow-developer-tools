@@ -62,6 +62,66 @@ var tableData = Form.getAppValue("tabDetails");
 - **Standardized Libraries**: Shared UI logic is placed in `__lib__` and referenced via `#include`.
 - **Informative Feedback**: Validation errors are clear and guide the user to the correct field.
 
+## UI Orchestration Patterns (openFormUIAction)
+
+### Running State Check
+```javascript
+importPackage(Packages.pe.pase);
+var running = Task.TASK_STATE_RUNNING.equals(task.getTaskState())
+    || Task.TASK_STATE_READY.equals(task.getTaskState())
+    || Task.TASK_STATE_SUSPENDED.equals(task.getTaskState());
+```
+- `running == true` → 可編輯
+- `running == false` (completed/canceled) → 全唯讀、req label 隱藏
+
+### Panel-Level Editability
+```javascript
+Form.getComponent("pnlContent").setEnabled(running);
+// Disabling a panel auto-disables all child components (Agentflow internal inheritance)
+```
+- **規律**: `panel.setEnabled(false)` 自動繼承到所有子元件，無需逐個禁用
+- **策略**: 先全部禁用，再根據 node ID 逐步啟用對應面板
+
+### Required Star Label Management
+以 `req` 為前綴命名必填標籤（如 `reqActName`），使用 `showReqForPanel(panelName)`：
+```javascript
+function showReqForPanel(panelName) {
+    if (!running) { return; }
+    var reqMap = { "pnlContent": ["reqActName", "reqCategory"] };
+    var reqs = reqMap[panelName];
+    if (reqs == null) { return; }
+    for (var i = 0; i < reqs.length; i++) {
+        var c = Form.getComponent(reqs[i]);
+        if (c != null) { c.setVisible(true); }
+    }
+}
+```
+
+### Batch Component Processor (cmpBatProcessor)
+`com.flowring.shenzhen.client.FormUtils` 提供：
+```javascript
+cmpBatProcessor(
+    function(component) { return component.getName().startsWith("lblRequired_"); },
+    function(component) { component.setVisible(false); }
+);
+```
+- 參數1: filter (component + type)
+- 參數2: processor (action)
+- 應用: 批量隱藏/禁用符合命名規則的元件
+
+### Form Height Auto-Collapse (postJavaScript)
+```javascript
+$().ready(function() {
+    var bottom = 0;
+    $('.panelcmp[name^="pnl"]').each(function(i, p) {
+        bottom = Math.max(bottom, p.getBoundingClientRect().bottom);
+    });
+    $("#ITEM1").height(bottom + 8);
+    window.frameElement.height = bottom + 10;
+});
+```
+- 隱藏 panel 的 `getBoundingClientRect()` 返回 0，自動排除
+
 ## Agent Usage
 - **Verification**: Use `execute_pase_script` (target: tomcat) to verify logic.
 - **Synchronization**: Use `push_to_pde` to inject code. The `resourceUri` must follow the format: `projects/{projectName}/表單/{artName}/[rhino|browser]/[event].js`.

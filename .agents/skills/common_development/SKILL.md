@@ -60,6 +60,37 @@ Agentflow scripts run on an ancient Java Rhino engine. Although the MCP Server a
 - **Preloading Data**: Must occur in `openFormAction` (**Web (Tomcat)**) using `Form.setAppValue("field", value)`.
 - **Saving Data**: Must occur in button `ActionPerform` (**PASE (Server Engine)**) using `Form.getAppValue("field")` and database update.
 
+## 編程原則 (Coding Principles)
+
+### 1. 日誌規範 (Logging Standard)
+所有日誌調用必須帶入統一的 `logTitle`，格式為：
+`[專案簡碼][流程名稱][表單流水號][節點名稱][Action 名稱]`
+- 範例: `[SUP][補點申請流程][SUP202405001][補點作業][後置動作][補點完成通知]`
+- 使用 `getLogPrefix()` 取得前半部 `[SUP][流程名][formNo][節點名]`，再手動拼接 `[Action]`
+- **表單流水號** (`formNo`) 是 logTitle 的必要區塊，不可省略
+
+### 2. 防禦性編程與日誌 (Defensive Programming & Logging)
+**原則**: 不做過度防禦，但**若防禦可能掩蓋業務異常，必須加日誌**。
+```javascript
+// ✗ 錯誤：過度防禦，失敗了也沒人知道
+var member = Server.getMember(id);
+if (member != null) {
+    addEmail(member.getEmail());
+}
+
+// ✓ 正確：防禦 + 日誌，失敗有跡可循
+var member = Server.getMember(id);
+if (member != null) {
+    var email = member.getEmail();
+    Server.addExeLog(logTitle + "[角色描述][" + id + "]" + (email != null ? email : "無Email"));
+    addEmail(email);
+} else {
+    Server.addExeLog(logTitle + "[角色描述][" + id + "]查無成員");
+}
+```
+- 空值、查無資料等「非正常路徑」**必須記錄到日誌**
+- 日誌應包含：當前位置 (logTitle)、角色描述、關鍵 ID、實際取值（或失敗原因）
+
 ## What Good Looks Like
 - **Logging**: Include contextual header `[Project][Node][TaskID]`.
 - **Fault Tolerance**: Wrap business logic in `try-catch` with `CONTEXT.addErrLog`.
