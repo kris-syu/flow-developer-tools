@@ -35,6 +35,7 @@ tmp/
 *.log
 *.pid
 mcp-server/*.txt
+mcp-server-v2/.logs_state.json
 debug_scripts.json
 pages_extract/
 research/

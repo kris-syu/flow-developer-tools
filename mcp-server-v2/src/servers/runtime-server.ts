@@ -22,6 +22,7 @@ import { searchOrgTool, executeSearchOrg, getOrgDetailsTool, executeGetOrgDetail
 import { clearCacheTool, executeClearCache, generateSsoUrlTool, executeGenerateSsoUrl } from "../tools/runtime/system-tools.js";
 import { syncMultiLangTool, executeSyncMultiLang } from "../tools/runtime/i18n-tools.js";
 import { registerRebuildServer } from "../tools/pde/rebuild-server.js";
+import { searchLogsTool, executeSearchLogs } from "../tools/runtime/search-logs.js";
 
 async function main() {
   const db = new DbClient();
@@ -98,6 +99,16 @@ async function main() {
     checkHealth();
     return await executeSyncMultiLang(args, db);
   });
+
+  server.tool(
+    searchLogsTool.name,
+    searchLogsTool.description,
+    searchLogsTool.schema,
+    async (args) => {
+      checkHealth();
+      return await executeSearchLogs(args);
+    }
+  );
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
