@@ -13,6 +13,10 @@
 
 ---
 
+- [x] **v34.0 MCP Runtime search_logs Tool Integration** *(2026-05-27)*
+    - 开发智能日志检索工具 `search_logs`，支持四大日志源并集成行号前缀、多重正则表达式前缀净化与 `contextLines` 抓取
+    - 针对 PASE 跨天滚动逻辑，引入物理 Inode + 缩水检测，实现高可靠增量位置记忆，避免日志错漏与指针溢出
+    - 针对 Token 安全，增加 1000 行默认输出限制与 2000 行物理硬上限
 - [x] **v33.0 MCP Runtime execute_script Target Isolation** *(2026-05-27)*
     - 将 `execute_pase_script` 工具重命名为 `execute_script`，彻底厘清原 target 语意
     - 实现 `server` (注入 Server/MyTask)、`client` (注入 Form/Client) 和 `wfci` (注入 WFCI/WCCI) 三端 target 隔离与高保真运行环境模拟
@@ -75,6 +79,7 @@
 
 ## 📝 开发日志 (Development Log)
 
+- *2026-05-27*: **v34.0 search_logs Tool Integration**。开发并集成智能日志检索工具 `search_logs`，通过物理 Inode 与缩水自愈判定完美实现增量 `sinceLast` 提取；支持多时间戳解析过滤、正则表达式多重净化，并加入 1000 行默认输出限制及 2000 行 Token 硬上限，保证开发检索的极高效率与低消耗。
 - *2026-05-27*: **v33.0 execute_script Target Isolation**。完成对 `execute_script` 工具的三端 Target 隔离重构，并成功打通了 server/client 的高保真模拟运行和返回值回收，彻底消除开发脚本环境幻觉。
 - *2026-05-26*: **v32.0 IAP Multi-Step & Rhino Shadowing Fix**。成功修正「補點簽核」職級層級並實作順序三步驟簽核。在測試中排查出 Rhino ES3 引擎的巢狀 `try-catch` 異常變數遮蔽 Bug，並全量更新了專案知識庫文檔。提出四大 MCP 工具鏈改進計畫。
 - *2026-04-24*: **PDE Hash Sync Breakthrough**。彻底解决 PDE 脚本“入庫可见但 UI 不可见”的幽灵 Bug。通过对 `ItemScriptImporter.setupCurrentMethod` 的逆向分析，确认了 XML `hash` 属性与 JVM 反射 `hashCode` 的硬校验逻辑，并将其固化为 MCP 静态模板。
@@ -87,4 +92,4 @@
 
 ---
 *由 Antigravity AI 维护，作为跨 Session 的全局持久化上下文。*
-*Last Updated: 2026-05-27 · v33.0 MCP Native*
+*Last Updated: 2026-05-27 · v34.0 MCP Native*
