@@ -35,6 +35,18 @@
 - **引用規範**：專案腳本通過 `loadLibrary("package.path.ClassName")` 引用庫。
 - **路由嚴謹性**：推送到庫時，`resourceUri` 的專案名部分必須強制使用小寫的 `library`。
 
+### 0.3 本地 Java 二次開發與定製項目 (Java Secondary Development)
+- **本地路徑**：`/Users/kristian/Developer/agentflow` (IDEA 管理的多子模組 Java 專案)。
+- **定位**：針對特定客戶的定製化 API、底層擴展、以及核心後台排程（如數據清理 `PoofE`、中繼器 `DbLogRelay`、`DeletionHook` 接口等）的 Java 定製與二次開發。
+- **客製專案技術文檔**：
+  * [舊資料刪除專案規格概要 (project_notes/全局配置/SPEC_SUMMARY.md)](project_notes/全局配置/SPEC_SUMMARY.md)
+  * [技術決策與妥協紀錄 (project_notes/全局配置/DECISIONS.md)](project_notes/全局配置/DECISIONS.md)
+  * [商品預購預售專案規格概要 (project_notes/商品預購預售/SPEC_SUMMARY.md)](project_notes/商品預購預售/SPEC_SUMMARY.md)
+  * [技術決策與妥協紀錄 (project_notes/商品預購預售/DECISIONS.md)](project_notes/商品預購預售/DECISIONS.md)
+- **編譯與部署流**：
+  - **VSCode 角色**：用於代碼編寫、Git 規範提交。已配置 `.project`、`.classpath` 和 `.vscode/settings.json`，通過工作區相對路徑（軟鏈接 `lib-tomcat-app`, `lib-tomcat-sys`, `lib-classes`, `lib-m2`）引用 Tomcat 的 `lib`、`classes` 以及本地 Maven 倉庫 `~/.m2/repository` 兼容類路徑，消除紅線誤報。
+  - **IDEA 角色**：用於實際的編譯和部署。寫完代碼保存後，**必須切回 IDEA 點擊 `Build -> Build Artifacts`**，將各模組自動打包成 `.jar` 部署輸出至 `/Users/kristian/Sites/tomcat-9.0.100/webapps/WebAgenda/` 下的對應目錄。
+
 ---
 
 ### 1.1 原生运行环境 (Standard Agentflow Runtime)
@@ -411,6 +423,9 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 3. **分号与解析要求**：
    - 引擎对分号补全支持较弱，建议语句结尾务必加上分号。
    - 避免在属性名或代码关键位置使用多层嵌套路径，防止 PDE 的 `StringTokenizer` 拆分异常。
+4. **嵌套 try-catch 异常变量遮蔽 (Shadowing) 冲突**：
+   - 现象：在多层嵌套的 `try-catch` 结构中，如果重复使用相同的异常变量名（例如外层 `catch(e)` 中又套用 `catch(e)`），Rhino 引擎解析器会发生范畴冲突，抛出 `"e" is not defined` 错误并导致流程中断。
+   - 规约：多层 `try-catch` 中务必使用互不重复的异常变量名称（例如外层用 `catch(e)`，内层用 `catch(ex)` 或 `catch(err)`）。
 
 ### 6.2 PDE 脚本同步与 Hash 映射 (HashCode Synchronization)
 
