@@ -15,7 +15,7 @@ import { DbClient } from "../core/db-client.js";
 import { BuildGuard } from "../core/build-guard.js";
 
 // 工具注册函数
-import { executePaseScriptTool, executePaseScript } from "../tools/runtime/execute-script.js";
+import { executeScriptTool, executeScript } from "../tools/runtime/execute-script.js";
 import { sqlQueryTool, executeSqlQuery } from "../tools/runtime/sql-query.js";
 import { startWorkflowTool, executeStartWorkflow } from "../tools/runtime/workflow.js";
 import { searchOrgTool, executeSearchOrg, getOrgDetailsTool, executeGetOrgDetails, getManagerChainTool, executeGetManagerChain } from "../tools/runtime/org-tools.js";
@@ -50,12 +50,12 @@ async function main() {
   registerRebuildServer(server, guard);
 
   server.tool(
-    executePaseScriptTool.name,
-    executePaseScriptTool.description,
-    executePaseScriptTool.schema,
+    executeScriptTool.name,
+    executeScriptTool.description,
+    executeScriptTool.schema,
     async (args) => {
       checkHealth();
-      return await executePaseScript(args, (pase as any).bridge);
+      return await executeScript(args, (pase as any).bridge);
     }
   );
   
