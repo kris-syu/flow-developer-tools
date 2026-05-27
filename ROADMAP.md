@@ -1,4 +1,4 @@
-# 🗺️ Agentflow Shadow Project - Roadmap (v32.0 · MCP Native)
+# 🗺️ Agentflow Shadow Project - Roadmap (v33.0 · MCP Native)
 
 > [!IMPORTANT]
 > **SSOT 导航锚点**：[README.md](README.md) -> **ROADMAP.md**
@@ -13,6 +13,10 @@
 
 ---
 
+- [x] **v33.0 MCP Runtime execute_script Target Isolation** *(2026-05-27)*
+    - 将 `execute_pase_script` 工具重命名为 `execute_script`，彻底厘清原 target 语意
+    - 实现 `server` (注入 Server/MyTask)、`client` (注入 Form/Client) 和 `wfci` (注入 WFCI/WCCI) 三端 target 隔离与高保真运行环境模拟
+    - 攻克 PASE 侧利用 `wcci.runScriptOnServer` + `PrivateMemo` 跨进程带回服务运行返回值的技术挑战，杜绝开发环境幻觉
 - [x] **v32.0 IAP Multi-Step Sign-off & Rhino Compatibility** *(2026-05-26)*
     - 解決「補點簽核」中直屬經理鏈、CFO、CEO 層級與平行部門簽核衝突問題
     - 實作「順序三步驟（Step 0, 1, 2）」簽核規則，校正總監級 `to_level: 40`、財務長級 `to_level: 45`、總經理級 `to_level: 50`
@@ -25,15 +29,9 @@
 
 ## 🔮 近期计划 (Next Steps)
 
-- [ ] **MCP Toolchain: PDE Designer 狀態同步與鎖定**：偵測專案是否正在 PDE Designer 中被開啟/鎖定，防止程式碼推送被意外覆蓋，提供 Designer 重新載入 API。
 - [ ] **MCP Toolchain: Rhino ES3 專用靜態語法檢查器 (Linter)**：在 `agentflow-dev` 整合靜態代碼掃描，防範巢狀 `catch(e)` 變數遮蔽、現代 JS 語法以及字串 `===` 混用等引擎地雷。
 - [ ] **MCP Toolchain: IAP 智慧簽核單元測試模擬器 (RMI Task Mocking)**：在 `agentflow-runtime` 提供 `simulateSignOff` API，簡化 claim/start/complete 模擬，提升智慧簽核關卡驗證效率。
-- [ ] **MCP Toolchain: 增強型異常輸出與日誌 Trace**：優化 `execute_pase_script` 錯誤回傳機制，出錯時直接輸出詳細的腳本行號與 Java 底層 Root Cause Stack Trace。
-- [ ] **表单 Schema 深化**：支持 `fcomponent.*` 全类名映射，覆盖更复杂的 UI 控件（日期选择、附件上传、多选等）。
-- [ ] **SSO 起单工具**：在 MCP Server 中增加 `launch_process` 工具，替代旧版 `debug-cli.py launch --open`，实现一键起单 + SSO URL 生成。
-- [ ] **Tomcat Spy 深化**：探索通过 `spy.jsp` 访问 `WebSystem.getWFCI()` 获取更多运行时上下文，增强 PASE 端的 Mock 能力。
-- [ ] **自动化回归测试**：利用 `test_rhino_code` + AI 生成针对核心业务逻辑的测试用例套件。
-- [ ] **拓扑增强**：`mcp://pde-flows` 加入条件分支标签与审批人标注。
+- [ ] **MCP Toolchain: 增強型異常輸出與日誌 Trace**：優化 `execute_script` 錯誤回傳機制，出錯時直接輸出詳細的腳本行號與 Java 底層 Root Cause Stack Trace。
 
 ---
 
@@ -77,6 +75,7 @@
 
 ## 📝 开发日志 (Development Log)
 
+- *2026-05-27*: **v33.0 execute_script Target Isolation**。完成对 `execute_script` 工具的三端 Target 隔离重构，并成功打通了 server/client 的高保真模拟运行和返回值回收，彻底消除开发脚本环境幻觉。
 - *2026-05-26*: **v32.0 IAP Multi-Step & Rhino Shadowing Fix**。成功修正「補點簽核」職級層級並實作順序三步驟簽核。在測試中排查出 Rhino ES3 引擎的巢狀 `try-catch` 異常變數遮蔽 Bug，並全量更新了專案知識庫文檔。提出四大 MCP 工具鏈改進計畫。
 - *2026-04-24*: **PDE Hash Sync Breakthrough**。彻底解决 PDE 脚本“入庫可见但 UI 不可见”的幽灵 Bug。通过对 `ItemScriptImporter.setupCurrentMethod` 的逆向分析，确认了 XML `hash` 属性与 JVM 反射 `hashCode` 的硬校验逻辑，并将其固化为 MCP 静态模板。
 - *2026-04-21*: **MCP Native v30.0**。完成所有文档的 MCP-First 改写。Spy 双端贯通，Tomcat 古早 Rhino 版本全系兼容性问题全部攻克。
@@ -88,4 +87,4 @@
 
 ---
 *由 Antigravity AI 维护，作为跨 Session 的全局持久化上下文。*
-*Last Updated: 2026-05-27 · v32.0 MCP Native*
+*Last Updated: 2026-05-27 · v33.0 MCP Native*

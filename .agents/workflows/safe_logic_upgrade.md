@@ -19,7 +19,7 @@ description: 执行线上代码的安全重构、原子化验证与同步入库�
 - **强制约束**: 遵守 `COMMON_DEV_SKILLS.md` 中的 Rhino 兼容性底线（例如：不使用 `async/await`）。
 
 ### 3. 远程原子测试 (Pre-flight)
-**工具**: `execute_pase_script` 或 `execute_pde_script`
+**工具**: `execute_script` 或 `execute_pde_script`
 - 将新逻辑分块或全量发送至远程测试。
 - 注入模拟的上下文环境。
 - **确认无误**: 看到执行结果正确且无 Error。
@@ -31,7 +31,7 @@ description: 执行线上代码的安全重构、原子化验证与同步入库�
 - 根据修改范围，清理 `pase` 或 `tomcat-form` 缓存。
 
 ### 5. 最终验证
-- 再次执行 `execute_pase_script` 确认推送后的线上版本行为与预期一致。
+- 再次执行 `execute_script` 确认推送后的线上版本行为与预期一致。
 
 ---
 > [!IMPORTANT]

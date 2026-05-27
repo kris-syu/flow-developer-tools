@@ -39,5 +39,5 @@ The `agentflow-mcp` server is the primary interface between the AI and the Agent
 
 ## Agent Usage
 - **Self-Correction**: If you find yourself guessing method signatures, stop and call `search_docs`.
-- **Pre-emptive Verification**: Always suggest `execute_pase_script` before committing a push to a production-like environment.
+- **Pre-emptive Verification**: Always suggest `execute_script` before committing a push to a production-like environment.
 - **Rebuild Awareness**: If an MCP tool returns an error related to its schema, suggest `rebuild_server` to refresh the tool definitions.

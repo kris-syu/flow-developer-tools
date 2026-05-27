@@ -98,6 +98,6 @@ if (member != null) {
 - **Keywords**: Use `obj["delete"]()` instead of `obj.delete()` to avoid parser conflicts.
 
 ## Agent Usage
-- **Validation**: Use `execute_pase_script` (target: pase) or `execute_pde_script` to verify logic before pushing.
+- **Validation**: Use `execute_script` (target: server) or `execute_pde_script` to verify logic before pushing.
 - **Sync**: Always run `clear_cache` (target: "tomcat-form") after pushing UI logic.
 - **Diagnostics**: Use `sql_query` to verify data state after Rhino actions.

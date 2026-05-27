@@ -60,6 +60,6 @@ var results = db.query("SELECT Name FROM Mem_GenInf WHERE MemID=?", [memID]);
 - **Performance**: Heavy loops or complex calculations are optimized or moved to background jobs if possible.
 
 ## Agent Usage
-- **Verification**: Use `execute_pase_script` (target: pase) to verify PASE logic.
+- **Verification**: Use `execute_script` (target: server) to verify PASE logic.
 - **Post-Sync**: Inform the user and trigger `clear_cache(target: "pase")` after pushing changes to global server properties or global libraries.
 - **Diagnostics**: Use `inspect_artifact` to verify node properties and logic locations.

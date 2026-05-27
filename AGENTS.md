@@ -16,7 +16,7 @@
 ## MCP 工具集
 
 - `list_projects` / `pull_project` / `push_to_pde` / `clear_cache`: 同步引擎
-- `execute_pase_script` / `execute_pde_script` / `sql_query`: 执行引擎
+- `execute_script` / `execute_pde_script` / `sql_query`: 执行引擎
 - `search_docs` / `inspect_doc` / `inspect_artifact`: 文档引擎
 
 ---
@@ -35,7 +35,7 @@
 
 ### 安全红线
 - 隔离性: 锁定专案范围
-- 验证: 推送前 `execute_pase_script`
+- 验证: 推送前 `execute_script`
 - 清理: 推送后 `clear_cache`
 - **MCP 故障升级**: 若遇到 MCP Server 或工具链本身的 Bug (如同步失败、解析错误、工具报错)，**严禁**业务 Agent 尝试自行修改 MCP 源码。必须立即向用户反馈，并提供错误用例 (Error Case)，由专门的开发 Agent 处理。
 

@@ -68,7 +68,7 @@
 ### 🚀 Agentflow-Runtime (运行时执行)
 | 工具 | 功能 |
 | :--- | :--- |
-| `execute_pase_script` | 在 PASE/Tomcat 引擎中远程执行/验证 JS 代码 |
+| `execute_script` | 在 PASE/Tomcat 引擎中远程执行/验证 JS 代码 |
 | `execute_pde_script` | 在 PDE 客户端执行 Rhino 脚本（用于 UI 自动化） |
 | `clear_cache` | 清理服务器缓存 (`pase`, `tomcat-form`, `all`) |
 | `generate_sso_url` | 生成免密登录 (SSO) 跳转链接 |
@@ -104,7 +104,7 @@
 1. 探测   → ping_pde (确认连接)
 2. 勘测   → list_projects & pull_project (取得物理镜像)
 3. 开发   → 在本地编辑 .js，使用 ES6+ 语法
-4. 测试   → execute_pase_script (原位执行验证)
+4. 测试   → execute_script (原位执行验证)
 5. 推送   → push_to_pde (Babel 降级 → 双写入库)
 6. 生效   → clear_cache (清理缓存)
 ```

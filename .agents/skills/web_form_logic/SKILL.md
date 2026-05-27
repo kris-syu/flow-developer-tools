@@ -123,6 +123,6 @@ $().ready(function() {
 - 隱藏 panel 的 `getBoundingClientRect()` 返回 0，自動排除
 
 ## Agent Usage
-- **Verification**: Use `execute_pase_script` (target: tomcat) to verify logic.
+- **Verification**: Use `execute_script` (target: client) to verify logic.
 - **Synchronization**: Use `push_to_pde` to inject code. The `resourceUri` must follow the format: `projects/{projectName}/表單/{artName}/[rhino|browser]/[event].js`.
 - **SSO Testing**: Use `generate_sso_url` to create a test entry point for manual UI verification.

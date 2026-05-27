@@ -27,7 +27,7 @@ description: 引导 AI 探究和校验 Agentflow PASE/WFCI API，利用文档引
     - 是否有更现代/更安全的替代方法。
 
 ### 3. 代码片段测试 (Test)
-**工具**: `execute_pase_script`
+**工具**: `execute_script`
 - 编写一个微型测试脚本，直接调用该 API。
 - 确认在真实 Rhino 环境下不会抛出 `NoSuchMethodError` 或 `TypeError`。
 
@@ -37,4 +37,4 @@ description: 引导 AI 探究和校验 Agentflow PASE/WFCI API，利用文档引
 
 ---
 > [!TIP]
-> **AI 行为准则**: 永远不要假设 `dataMap.get("key")` 返回的一定是字符串，先查文档，再用 `execute_pase_script` 打印 `typeof`。
+> **AI 行为准则**: 永远不要假设 `dataMap.get("key")` 返回的一定是字符串，先查文档，再用 `execute_script` 打印 `typeof`。

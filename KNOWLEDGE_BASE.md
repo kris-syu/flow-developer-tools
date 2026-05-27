@@ -60,7 +60,7 @@
 | **Server (PASE)** | `pe.pase.Task` | **`MyTask`** | **Class** | 当前执行的任务上下文对象。 |
 
 ### 1.2 MCP 测试增强环境 (MCP Execution Context)
-**仅在 `execute_pde_script` 或 `execute_pase_script` 工具中可用。** 用于辅助探测与验证。**严禁**出现在生产脚本中。
+**仅在 `execute_pde_script` 或 `execute_script` 工具中可用。** 用于辅助探测与验证。**严禁**出现在生产脚本中。
 
 | 环境层级 | 自动注入变量名 | 原始 Java 类型 | 注入来源 | 说明 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -324,7 +324,7 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
    - **核心工具**：`pull_project`, `push_to_pde`, `create_script`, `list_projects`, `inspect_artifact`, `update_property` (SAFE 属性)。
 2. **Agentflow-Runtime (`runtime-server`)**
    - **职责**：生产/测试环境执行控制、SSO 认证生成、组织架构探测、SQL 审计。
-   - **核心工具**：`execute_pase_script`, `execute_pde_script`, `clear_cache`, `generate_sso_url`, `start_workflow`, `sql_query`, `search_org`。
+   - **核心工具**：`execute_script`, `execute_pde_script`, `clear_cache`, `generate_sso_url`, `start_workflow`, `sql_query`, `search_org`。
 3. **Agentflow-Doc (`doc-server`)**
    - **职责**：PASE/WFCI API 文档探测与搜索。
    - **核心工具**：`search_docs`, `inspect_doc` (通过 `ns: pase|wfci` 路由)。
@@ -333,7 +333,7 @@ Agentflow 维护一套树状的组织结构，支持部门、职务与人员的�
 
 - **项目物理化 (Bootstrap)**：使用 `pull_project` 将数据库专案全量落地为物理目录。
 - **推送代码回数据库**：使用 `push_to_pde` 工具，它会自动处理 Babel 降级、Shadow 存档及 Source Map 生成。
-- **运行时验证 (High-Fidelity)**：使用 `execute_pase_script` 或 `execute_pde_script`，支持真实的 API 注入、Source Map 反溯及 Console 日志抓取。
+- **运行时验证 (High-Fidelity)**：使用 `execute_script` 或 `execute_pde_script`，支持真实的 API 注入、Source Map 反溯及 Console 日志抓取。
 - **PDE UI 强制重载 (Force Refresh)**：
     - **原理**：由于 PDE 使用 RMI 缓存，直接推送到数据库可能不会立即触发 UI 更新。
     - **逻辑**：通过 `execute_pde_script` 脚本自动化操作 PDE 界面进行保存或刷新。

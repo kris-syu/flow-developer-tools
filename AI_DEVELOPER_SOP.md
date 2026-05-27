@@ -79,11 +79,12 @@
 
 **场景**: 代码编写完成后，推送前或推送后必须进行真实环境验证。
 
-1. **零 Mock 验证**：在真实的 Agentflow 进程（Tomcat 或 PASE）中执行脚本，直接调用原生 API。
-   - 工具：**`execute_pase_script`**
-   - 参数：`code` (逻辑代码), `target` ("tomcat" 或 "pase")
-   - **Tomcat 验证**：自动注入 `WFCI`, `Client` 实例，用于验证表单逻辑。
-   - **PASE 验证**：自动注入 `Server` 实例，用于验证节点逻辑。
+1. **零 Mock / 高保真模拟验证**：在真实的 Agentflow 进程（Tomcat 或 PASE）中执行脚本，测试或模拟逻辑。
+   - 工具：**`execute_script`**
+   - 参数：`code` (逻辑代码), `target` ("server" | "client" | "wfci"), `taskId` (可选), `artInsId` (可选)
+   - **server 验证**：绑定 `taskId` 并自动注入 `Server` 与 `MyTask` 的真实运行上下文，用于验证 PASE 节点逻辑。
+   - **client 验证**：在 Tomcat 环境中注入 `Form` 与 `Client` 的高保真 JS Mock，用于验证表单相关逻辑。
+   - **wfci 验证**：直接在 Tomcat 中立的 scope 中执行，提供系统控制特权 API（如 `Packages.com.flowring.WebSystem`）。
 2. **IDE 自动化验证**：若涉及 PDE 界面操作，在 PDE 客户端执行脚本。
    - 工具：**`execute_pde_script`**
    - 自动注入 `pde` (主窗口句柄) 变量。
@@ -124,7 +125,7 @@
  ---
  
   > [!TIP]
- > **AI 建议策略**：AI 应主动建议执行第三阶段的步骤，例如："我已完成代码修改，建议在推送前先使用 `execute_pase_script` 做原位验证，你希望进行测试吗？"
+ > **AI 建议策略**：AI 应主动建议执行第三阶段的步骤，例如："我已完成代码修改，建议在推送前先使用 `execute_script` 做原位验证，你希望进行测试吗？"
 
  > [!CAUTION]
  > **MCP 工具链故障处理**：若你在执行过程中发现 MCP 工具报错、同步逻辑异常或解析错误，请**停止自我修复**。你应该：

@@ -20,7 +20,7 @@ trigger: always_on
 ## II. 核心思想：虚拟化开发与探测 (Virtual-First)
 
 1. **探测优于假设**：涉及具体的专案结构或 API 方法时，必须先使用 `search_docs` 或 `inspect_artifact` 进行运行时探测，严禁猜测方法签名。
-2. **原子化验证**：所有推送到 PDE 的修改必须经过 `execute_pase_script` 或 `execute_pde_script` 的闭环验证，确保逻辑在真实引擎下是健壮的。
+2. **原子化验证**：所有推送到 PDE 的修改必须经过 `execute_script` 或 `execute_pde_script` 的闭环验证，确保逻辑在真实引擎下是健壮的。
 3. **环境同步**：你修改的不仅仅是代码，还有系统的状态。保证“推送后清理缓存”是你的下意识反射动作。
 
 ---
