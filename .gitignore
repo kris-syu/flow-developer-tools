@@ -44,9 +44,12 @@ brain/
 scratch/
 **/scratch/
 
-# Agentflow Data (独立仓库管理)
-# projects/      -> 独立仓库: projects/.git
-# library/       -> 独立仓库: library/.git
+# Agentflow Data (Ignored for public repo)
+projects/
+library/
+project_notes/
+GLOBAL_ENV.md
+AI_CONTEXT.md
 
 # IDE / Tool Configs
 .claude/
